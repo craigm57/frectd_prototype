@@ -1,0 +1,912 @@
+// =============================================================
+//  STEP 1: draw the map
+//  STEP 2: casualties walk along the path to the ED
+//  STEP 3: one tent treats casualties who come within range
+//  STEP 4: tap empty grass to build tents with care points
+//  STEP 5: casualty types, waves, ED capacity, win or lose
+//  STEP 6: a menu of towers, and a green/red placement preview
+//  STEP 7: phone-friendly: tap once to preview, tap again to build
+//  Later: RRV and marquee towers; sprain and stretcher casualties; leaking
+//  PART A: several maps to choose from, and a side panel for the menu
+//
+//  Each map is 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
+//  so the map is 1024 x 576 pixels. The side panel adds 208 pixels on the right.
+// =============================================================
+
+const TILE = 64;           // size of one tile, in pixels
+const COLS = 16;           // tiles across
+const ROWS = 9;            // tiles down
+const MAP_WIDTH = COLS * TILE;    // 1024
+const MAP_HEIGHT = ROWS * TILE;   // 576
+const PANEL_WIDTH = 208;          // the side panel to the right of the map
+
+// -------------------------------------------------------------
+//  Map letters. Each letter is one tile:
+//   .  open grass      (all towers can go here)
+//   P  path            (casualties walk along this)
+//   R  rough ground    (only the cycle responder and RRV can build here)
+//   N  narrow sand     (narrow access: only the cycle responder fits)
+//   H  hospital        (the hospital picture covers these squares)
+//   B  blocked         (trees, stalls, buildings: no towers)
+//   W  deep water      (no towers)            - used in Part B
+//   S  swim lane       (a path in the water)  - used in Part B
+// -------------------------------------------------------------
+
+// Which Kenney picture goes under each letter
+const TILE_IMAGES = {
+  '.': 'grass', 'P': 'path', 'R': 'dirt', 'N': 'sand',
+  'H': 'grass', 'B': 'grass', 'W': 'grass', 'S': 'path',
+};
+// Words for the "can't build here" message
+const GROUND_NAMES = {
+  '.': 'grass', 'P': 'the path', 'R': 'rough ground', 'N': 'sand', 'H': 'the hospital',
+  'B': 'trees or buildings', 'W': 'water', 'S': 'the swim lane',
+};
+
+// STEP 5: the kinds of casualty (the picture has the same name as the type).
+//   speed:        pixels per second
+//   healthNeeded: how much treatment they need
+//   reward:       care points earned for treating them
+//   leak:         how fast they get worse when nobody is treating them
+//                 (treatment needed goes back up by this much each second,
+//                  but never above where they started)
+const CASUALTY_TYPES = {
+  minor_cut:       { speed: 110, healthNeeded: 60,  reward: 3,  leak: 0 },
+  sprain_or_faint: { speed: 65,  healthNeeded: 100, reward: 4,  leak: 0 },
+  walking_wounded: { speed: 80,  healthNeeded: 150, reward: 6,  leak: 0 },
+  stretcher_case:  { speed: 55,  healthNeeded: 300, reward: 12, leak: 4 },
+  cardiac_arrest:  { speed: 45,  healthNeeded: 900, reward: 30, leak: 15 },
+};
+const SECONDS_BEFORE_LEAK = 1;   // they start getting worse after this long without treatment
+
+// many('minor_cut', 3) is a shortcut for 'minor_cut', 'minor_cut', 'minor_cut'
+function many(type, count) {
+  return Array(count).fill(type);
+}
+
+// STEP 5: the waves. Each wave has:
+//   gap:  seconds between one casualty and the next
+//   list: who comes, in order
+const STANDARD_WAVES = [
+  { gap: 2.0, list: [...many('minor_cut', 8)] },
+  { gap: 1.6, list: [...many('minor_cut', 4), ...many('sprain_or_faint', 2), ...many('walking_wounded', 6)] },
+  { gap: 1.3, list: [...many('walking_wounded', 10), ...many('sprain_or_faint', 3), 'stretcher_case',
+                     ...many('minor_cut', 8)] },
+  { gap: 1.0, list: [...many('minor_cut', 10), ...many('walking_wounded', 5), 'stretcher_case',
+                     ...many('sprain_or_faint', 2), ...many('walking_wounded', 5), 'stretcher_case'] },
+  { gap: 1.0, list: [...many('walking_wounded', 10), 'stretcher_case', 'cardiac_arrest', 'stretcher_case',
+                     ...many('minor_cut', 12), ...many('walking_wounded', 12)] },
+];
+const SECONDS_BEFORE_WAVE = 5;   // breathing space before each wave
+
+// PART B: casualties who come in from the water.
+// On the triathlon, route 0 is the land entrance and route 1 is the water entrance.
+// swim('minor_cut', 3) means three minor cuts who come in by the water route.
+const WATER = 1;
+function swim(type, count) {
+  return Array(count).fill({ type, route: WATER });
+}
+// mix(a, b) takes turns: one from a, one from b, and so on, so both entrances stay busy
+function mix(a, b) {
+  const out = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (i < a.length) out.push(a[i]);
+    if (i < b.length) out.push(b[i]);
+  }
+  return out;
+}
+
+// The same waves, but with a longer gap between casualties (for shorter routes)
+function slower(waves, extraSeconds) {
+  return waves.map(wave => ({ gap: wave.gap + extraSeconds, list: wave.list }));
+}
+
+// -------------------------------------------------------------
+//  PART A: the maps. Each map has:
+//   name:     shown on the start screen
+//   grid:     the letters, one string per row
+//   routes:   the path(s) casualties walk, as lists of [column, row] corners.
+//             The first corner is just off the left edge.
+//   hospital: which picture, and the column and row of its top-left corner
+//   rocks:    [column, row, picture] rocks drawn on rough ground
+//   blocks:   big blocked things drawn as coloured boxes: [column, row, width, height, kind]
+//             Any other B square gets a tree.
+//   waves:    the waves for this map
+// -------------------------------------------------------------
+const MAPS = {
+  park: {
+    name: 'Park',
+    grid: [
+      '................',
+      '...PPPPP........',
+      '...PRRRP........',
+      '...PRRRP.....HHH',
+      'PPPP...P..PPPHHH',
+      '.......P..P.....',
+      '.......P..P.....',
+      '.......PPPP.....',
+      '.......NNNN.....',
+    ],
+    routes: [[[-1, 4], [3, 4], [3, 1], [7, 1], [7, 7], [10, 7], [10, 4], [13, 4]]],
+    hospital: { image: 'hospital_long', col: 13, row: 3 },
+    rocks: [[4, 2, 'rock1'], [6, 3, 'rock2']],
+    blocks: [],
+    waves: STANDARD_WAVES,
+  },
+
+  festival: {
+    name: 'Festival',
+    grid: [
+      'BB.............B',
+      'PPPPPPPPPPPP.BBB',
+      'B....BB....P.BBB',
+      '...........P.BBB',
+      'RRPPPPPPPPPP....',
+      'RRP..NNNN...BB..',
+      'RRP..NNNN.....HH',
+      'RRPPPPPPPPPPPPHH',
+      'RR..BB........HH',
+    ],
+    routes: [[[-1, 1], [11, 1], [11, 4], [2, 4], [2, 7], [14, 7]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 6 },
+    rocks: [],
+    blocks: [
+      [13, 1, 3, 3, 'stage'],    // main stage
+      [5, 2, 2, 1, 'stall'],     // food stall
+      [12, 5, 2, 1, 'stall'],    // food stall
+    ],
+    waves: STANDARD_WAVES,
+  },
+
+  fun_run: {
+    name: 'Fun run',
+    grid: [
+      'B...B......BBB..',
+      'PPPPPPPPP..BBB..',
+      '.NNNNNBBPRR.....',
+      '......BBPRR...BB',
+      '..BBB...PRR...BB',
+      '..BBB...PBBB....',
+      '........PBBB..HH',
+      'BB......PPPPPPHH',
+      'BB............HH',
+    ],
+    routes: [[[-1, 1], [8, 1], [8, 7], [14, 7]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 6 },
+    rocks: [],
+    blocks: [
+      [11, 0, 3, 2, 'building'],
+      [6, 2, 2, 2, 'building'],   // the building by the first corner
+      [2, 4, 3, 2, 'building'],   // town centre
+      [9, 5, 3, 2, 'building'],
+    ],
+    // The route is short, so casualties come 0.3 s further apart to keep it fair
+    waves: slower(STANDARD_WAVES, 0.3),
+  },
+
+  // PART B: two entrances. Swimmers come ashore, then both routes join before the hospital.
+  triathlon: {
+    name: 'Triathlon',
+    grid: [
+      'WWWWWWBB....BBBB',
+      'SSSSSPPPP.BBBBBB',
+      'NNNNNN..P.BB....',
+      'NNNNNN..P.....HH',
+      '....B...PPPPPPHH',
+      '........PRRR..HH',
+      'PPPPPPPPPRRR....',
+      '...RRRR.......BB',
+      'BBB...........BB',
+    ],
+    routes: [
+      [[-1, 6], [8, 6], [8, 4], [14, 4]],   // route 0: land entrance
+      [[-1, 1], [8, 1], [8, 4], [14, 4]],   // route 1: water entrance (WATER)
+    ],
+    hospital: { image: 'hospital_tall', col: 14, row: 3 },
+    rocks: [],
+    blocks: [
+      [10, 1, 2, 2, 'stall'],
+    ],
+    waves: [
+      // 1: land, minor cuts
+      { gap: 1.8, list: [...many('minor_cut', 10)] },
+      // 2: water, minor cuts and sprains
+      { gap: 1.5, list: [...swim('minor_cut', 8), ...swim('sprain_or_faint', 6)] },
+      // 3: land walking wounded, and water minor cuts, taking turns
+      { gap: 1.3, list: mix(many('walking_wounded', 12), swim('minor_cut', 10)) },
+      // 4: land, stretcher cases and walking wounded
+      { gap: 1.3, list: [...many('walking_wounded', 6), 'stretcher_case', ...many('walking_wounded', 6),
+                         'stretcher_case'] },
+      // 5: water, a larger group coming in faster
+      { gap: 0.7, list: [...swim('minor_cut', 10), ...swim('sprain_or_faint', 6), ...swim('minor_cut', 10)] },
+      // 6: land cardiac arrest and stretcher cases, water minor cuts and sprains
+      { gap: 1.3, list: mix(['stretcher_case', 'cardiac_arrest', ...many('walking_wounded', 4), 'stretcher_case'],
+                            [...swim('minor_cut', 8), ...swim('sprain_or_faint', 4)]) },
+    ],
+  },
+};
+
+// Colours for the big blocked things
+const BLOCK_COLOURS = {
+  stage:    { fill: 0x5b4a8b, edge: 0x2c2350 },
+  stall:    { fill: 0xe08c45, edge: 0x5a3415 },
+  building: { fill: 0xa65e4e, edge: 0x3a1f19 },
+};
+
+// STEP 6: the kinds of tower (the picture has the same name as the type).
+//   name:          shown on the menu button
+//   cost:          care points to build one
+//   range:         how far it can reach, in pixels
+//   healPerHit:    how much treatment it gives each time
+//   secondsPerHit: how often it treats someone
+//   canBuildOn:    which map letters it can go on (see the letter key above)
+//
+// Treatment speed depends on how many staff a tower has:
+//   slow   (0.8 s): cycle responder (one person on their own)
+//   medium (0.5 s): simple tent and RRV car (a couple of staff)
+//   fast  (0.25 s): ambulance (three staff) and marquee (large tent)
+// Idea for later: treating a cardiac arrest doubles the wait before that tower's next shot.
+const TOWER_TYPES = {
+  tent_simple: {
+    name: 'Tent', cost: 50, range: 150, healPerHit: 15, secondsPerHit: 0.5,    // medium
+    canBuildOn: ['.'],
+  },
+  cycle_responder: {
+    name: 'Cycle responder', cost: 25, range: 130, healPerHit: 15, secondsPerHit: 0.8,   // slow
+    canBuildOn: ['.', 'R', 'N'],   // the only one that fits on sand
+  },
+  // RRV: two staff in a small car, so no stronger than a tent. Its advantage is
+  // only where it can go: rough ground as well as grass.
+  rrv_car: {
+    name: 'RRV', cost: 60, range: 150, healPerHit: 15, secondsPerHit: 0.5,   // medium
+    canBuildOn: ['.', 'R'],
+  },
+  // Marquee: a large tent with more staff, so fast, but it can't reach far
+  tent_marquee: {
+    name: 'Marquee', cost: 110, range: 130, healPerHit: 15, secondsPerHit: 0.25,   // fast
+    canBuildOn: ['.'],
+  },
+  ambulance: {
+    name: 'Ambulance', cost: 150, range: 170, healPerHit: 18, secondsPerHit: 0.25,  // fast
+    canBuildOn: ['.'],
+  },
+};
+
+// STEP 5: how much the ED can take. A casualty who arrives
+// takes away whatever treatment they still need.
+const ED_CAPACITY = 500;
+
+// STEP 4: care points (the money of the game)
+const START_CARE_POINTS = 100;   // enough for 2 tents
+
+// Text styles
+const FONT = 'Arial, sans-serif';
+const PANEL_TEXT = { fontFamily: FONT, fontSize: '18px', fontStyle: 'bold', color: '#ffffff' };
+
+// Turn a [column, row] into the pixel position of that tile's centre
+function tileCentre([col, row]) {
+  return { x: col * TILE + TILE / 2, y: row * TILE + TILE / 2 };
+}
+
+// How long a route is, in pixels, from its first corner to its last
+function routeLength(route) {
+  let total = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = tileCentre(route[i - 1]);
+    const b = tileCentre(route[i]);
+    total += Phaser.Math.Distance.Between(a.x, a.y, b.x, b.y);
+  }
+  return total;
+}
+
+// A button: a dark box with words on it. Returns the box so we can listen for taps.
+function makeButton(scene, x, y, width, height, words, depth) {
+  const box = scene.add.rectangle(x, y, width, height, 0x1b3a2a, 0.95)
+    .setStrokeStyle(3, 0xffffff, 0.8).setDepth(depth).setInteractive();
+  scene.add.text(x, y, words, { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffffff', align: 'center' })
+    .setOrigin(0.5).setDepth(depth + 1);
+  return box;
+}
+
+// Pictures both scenes need
+function loadPictures(scene) {
+  scene.load.image('grass', 'assets/towerDefense_tile119.png');
+  scene.load.image('path',  'assets/towerDefense_tile257.png');
+  scene.load.image('dirt',  'assets/towerDefense_tile158.png');
+  scene.load.image('sand',  'assets/towerDefense_tile188.png');
+  scene.load.image('rock1', 'assets/towerDefense_tile136.png');
+  scene.load.image('rock2', 'assets/towerDefense_tile137.png');
+  scene.load.image('tree',  'assets/towerDefense_tile134.png');
+  scene.load.image('hospital_long', 'assets/hospital_long_3x2.png');
+  scene.load.image('hospital_tall', 'assets/hospital_tall_2x3_door_left.png');
+  for (const type of Object.keys(TOWER_TYPES)) scene.load.image(type, 'assets/' + type + '.png');
+  for (const type of Object.keys(CASUALTY_TYPES)) scene.load.image(type, 'assets/' + type + '.png');
+}
+
+// =============================================================
+//  PART A: the start screen, where you choose a map
+// =============================================================
+class ChooseMapScene extends Phaser.Scene {
+  constructor() {
+    super('ChooseMapScene');
+  }
+
+  preload() {
+    loadPictures(this);
+  }
+
+  create() {
+    const width = MAP_WIDTH + PANEL_WIDTH;
+    this.add.rectangle(0, 0, width, MAP_HEIGHT, 0x2e7d4f).setOrigin(0, 0);
+    this.add.text(width / 2, 70, 'Choose a map', {
+      fontFamily: FONT, fontSize: '44px', fontStyle: 'bold', color: '#ffffff',
+    }).setOrigin(0.5);
+
+    // One button per map, in two columns
+    const keys = Object.keys(MAPS);
+    keys.forEach((key, i) => {
+      const map = MAPS[key];
+      const x = width / 2 + (i % 2 === 0 ? -220 : 220);
+      const y = 200 + Math.floor(i / 2) * 140;
+      const box = makeButton(this, x, y, 380, 100, map.name + '\n' + map.waves.length + ' waves', 1);
+      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
+    });
+  }
+}
+
+// =============================================================
+//  The game itself
+// =============================================================
+class MapScene extends Phaser.Scene {
+  constructor() {
+    super('MapScene');
+  }
+
+  // init(): Phaser gives us the data passed to scene.start(), here the chosen map
+  init(data) {
+    this.mapKey = data.mapKey || 'park';
+    this.map = MAPS[this.mapKey];
+    this.grid = this.map.grid;
+    this.waves = this.map.waves;
+  }
+
+  // create(): runs every time a game starts, to build the screen
+  create() {
+    this.drawMap();
+
+    // Towers are built by tapping, so we start with none
+    this.towers = [];
+    this.casualties = [];
+    this.carePoints = START_CARE_POINTS;
+    this.edCapacity = ED_CAPACITY;
+
+    // PART A: the side panel with the numbers and the tower menu
+    this.selectedTower = 'tent_simple';
+    this.createPanel();
+
+    // STEP 6: the placement preview: a see-through tower and its range circle,
+    // which follows the pointer around
+    this.previewCircle = this.add.circle(0, 0, 10).setDepth(15).setVisible(false);
+    this.previewImage = this.add.image(0, 0, 'tent_simple').setAlpha(0.6).setDepth(15).setVisible(false);
+    this.input.on('pointermove', (pointer, overUI) => this.updatePreview(pointer, overUI));
+
+    // A short message at the top of the map, for "can't build here" etc.
+    this.messageText = this.add.text(MAP_WIDTH / 2, 10, '', {
+      fontFamily: FONT, fontSize: '20px', color: '#ffffff',
+      backgroundColor: '#b71c1cdd', padding: { x: 8, y: 4 },
+    }).setOrigin(0.5, 0).setDepth(20).setVisible(false);
+
+    // When the player taps or clicks, try to build there.
+    // "overUI" is a list of buttons or panel items under the pointer.
+    this.input.on('pointerdown', (pointer, overUI) => this.handleTap(pointer, overUI));
+
+    // A drawing layer for the health bars and treatment beams.
+    // We wipe it and redraw it every frame.
+    this.overlay = this.add.graphics().setDepth(10);
+
+    // STEP 5: get ready for the first wave
+    this.gameOver = false;
+    this.waveNumber = 0;        // 0 means "before wave 1"
+    this.startNextWave();
+    this.updatePanel();
+  }
+
+  // Draw the tiles, rocks, scenery and hospital for the chosen map
+  drawMap() {
+    // 1. Every square gets its ground picture
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        const letter = this.grid[row][col];
+        // setOrigin(0, 0) means "x, y is the top-left corner of the picture"
+        this.add.image(col * TILE, row * TILE, TILE_IMAGES[letter]).setOrigin(0, 0);
+
+        // PART B: Kenney has no water tile, so water is a plain blue square
+        if (letter === 'W') {
+          this.add.rectangle(col * TILE, row * TILE, TILE, TILE, 0x4aa8d8).setOrigin(0, 0);
+        }
+        // The swim lane: lighter water with orange buoys along both edges
+        if (letter === 'S') {
+          this.add.rectangle(col * TILE, row * TILE, TILE, TILE, 0xa8dcf5).setOrigin(0, 0);
+          this.add.circle(col * TILE + TILE / 2, row * TILE + 6, 5, 0xf39c12);
+          this.add.circle(col * TILE + TILE / 2, row * TILE + TILE - 6, 5, 0xf39c12);
+        }
+      }
+    }
+
+    // 2. Rocks on rough ground
+    for (const [col, row, picture] of this.map.rocks) {
+      this.add.image(col * TILE, row * TILE, picture).setOrigin(0, 0);
+    }
+
+    // 3. Big blocked things (stage, stalls, buildings) as coloured boxes
+    const covered = new Set();   // squares a box covers, so they don't also get a tree
+    for (const [col, row, w, h, kind] of this.map.blocks) {
+      const colours = BLOCK_COLOURS[kind];
+      const box = this.add.rectangle(col * TILE + 4, row * TILE + 4, w * TILE - 8, h * TILE - 8, colours.fill)
+        .setOrigin(0, 0).setStrokeStyle(4, colours.edge);
+      if (kind === 'stall') {
+        // White stripes so it looks like a stall awning
+        for (let x = col * TILE + 16; x < (col + w) * TILE - 12; x += 22) {
+          this.add.rectangle(x, row * TILE + 8, 9, h * TILE - 16, 0xfde3c4).setOrigin(0, 0);
+        }
+      }
+      for (let c = col; c < col + w; c++) {
+        for (let r = row; r < row + h; r++) covered.add(c + ',' + r);
+      }
+    }
+
+    // 4. Any other blocked square gets a tree
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (this.grid[row][col] === 'B' && !covered.has(col + ',' + row)) {
+          this.add.image(col * TILE, row * TILE, 'tree').setOrigin(0, 0);
+        }
+      }
+    }
+
+    // 5. The hospital
+    const h = this.map.hospital;
+    this.add.image(h.col * TILE, h.row * TILE, h.image).setOrigin(0, 0);
+  }
+
+  // ---------------------------------------------------------
+  //  PART A: the side panel
+  // ---------------------------------------------------------
+
+  createPanel() {
+    const left = MAP_WIDTH;
+    // The dark background. setInteractive() makes it "catch" taps, so tapping
+    // the panel never builds a tower.
+    this.add.rectangle(left, 0, PANEL_WIDTH, MAP_HEIGHT, 0x1e2a24).setOrigin(0, 0)
+      .setDepth(19).setInteractive();
+
+    this.careText = this.add.text(left + 12, 12, '', PANEL_TEXT).setDepth(20);
+    this.edText = this.add.text(left + 12, 40, '', PANEL_TEXT).setDepth(20);
+    this.waveText = this.add.text(left + 12, 68, '', {
+      ...PANEL_TEXT, fontStyle: 'normal', fontSize: '17px', wordWrap: { width: PANEL_WIDTH - 20 },
+    }).setDepth(20);
+
+    this.createTowerMenu(left + 6, 126);
+  }
+
+  // One button per tower, stacked in the panel, cheapest first
+  createTowerMenu(left, top) {
+    this.menuButtons = [];
+    const width = PANEL_WIDTH - 12, height = 84, gap = 6;
+    const types = Object.keys(TOWER_TYPES);
+    types.sort((a, b) => TOWER_TYPES[a].cost - TOWER_TYPES[b].cost);
+
+    for (const type of types) {
+      const info = TOWER_TYPES[type];
+      const box = this.add.rectangle(left, top, width, height, 0x000000, 0.5)
+        .setOrigin(0, 0).setDepth(20).setInteractive();
+      const icon = this.add.image(left + 34, top + height / 2, type).setScale(0.9).setDepth(21);
+      const label = this.add.text(left + 72, top + 18, info.name + '\n' + info.cost + ' points', {
+        fontFamily: FONT, fontSize: '17px', color: '#ffffff', lineSpacing: 4,
+        wordWrap: { width: width - 76 },
+      }).setDepth(21);
+
+      // Tapping the button picks this tower
+      box.on('pointerdown', () => {
+        this.selectedTower = type;
+        this.pendingTile = null;   // STEP 7: forget any half-finished phone tap
+        this.refreshMenu();
+      });
+
+      this.menuButtons.push({ type, box, icon, label });
+      top += height + gap;
+    }
+    this.refreshMenu();
+  }
+
+  // Outline the picked tower in yellow, and grey out any you can't afford
+  refreshMenu() {
+    for (const b of this.menuButtons) {
+      const picked = b.type === this.selectedTower;
+      b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
+      const affordable = this.carePoints >= TOWER_TYPES[b.type].cost;
+      b.icon.setAlpha(affordable ? 1 : 0.4);
+      b.label.setAlpha(affordable ? 1 : 0.5);
+    }
+  }
+
+  // Show the numbers in the panel
+  updatePanel() {
+    this.careText.setText('Care points: ' + this.carePoints);
+    this.edText.setText('ED capacity: ' + Math.max(0, this.edCapacity));
+    let words = 'Wave ' + this.waveNumber + ' of ' + this.waves.length;
+    if (this.waveFrom) words += ' from ' + this.waveFrom;   // PART B: which entrance
+    if (!this.waveStarted && this.spawnTimer > 0) {
+      words += ' starts in ' + Math.ceil(this.spawnTimer);
+    }
+    this.waveText.setText(words);
+    this.refreshMenu();   // grey out towers you can't afford
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 5: waves
+  // ---------------------------------------------------------
+
+  // Get the next wave ready. It starts after a short countdown.
+  startNextWave() {
+    this.waveNumber++;
+    const wave = this.waves[this.waveNumber - 1];
+    this.spawnQueue = [...wave.list];   // a copy of who is still to come
+    this.spawnGap = wave.gap;
+    this.spawnTimer = SECONDS_BEFORE_WAVE;   // countdown before the first one
+    this.waveStarted = false;
+
+    // PART B: on a map with two entrances, warn which way this wave is coming
+    this.waveFrom = null;
+    if (this.map.routes.length > 1) {
+      const byWater = wave.list.some(entry => entry.route === WATER);
+      const byLand = wave.list.some(entry => entry.route !== WATER);
+      this.waveFrom = byWater && byLand ? 'LAND and WATER' : byWater ? 'the WATER' : 'LAND';
+      this.showMessage('Next wave: from ' + this.waveFrom, true, 4000);
+    }
+  }
+
+  // Called every frame: send out the next casualty when it's time
+  updateWave(seconds) {
+    this.spawnTimer -= seconds;
+    if (this.spawnQueue.length > 0 && this.spawnTimer <= 0) {
+      this.waveStarted = true;
+      this.spawnCasualty(this.spawnQueue.shift());   // take the first one off the list
+      this.spawnTimer = this.spawnGap;
+    }
+
+    // Wave over? (nobody left to come and nobody left walking)
+    if (this.spawnQueue.length === 0 && this.casualties.length === 0) {
+      if (this.waveNumber < this.waves.length) {
+        this.startNextWave();
+      } else {
+        this.endGame(true);   // all waves cleared: you win!
+      }
+    }
+    this.updatePanel();
+  }
+
+  // Win or lose: freeze the game and show a big message with two buttons
+  endGame(won) {
+    this.gameOver = true;
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+    const words = won ? 'All waves cleared!' : 'ED overwhelmed';
+    const colour = won ? 0x1b5e20 : 0xb71c1c;
+    const cx = MAP_WIDTH / 2, cy = MAP_HEIGHT / 2;
+    this.add.rectangle(cx, cy, 560, 260, colour, 0.95).setDepth(30).setInteractive();
+    this.add.text(cx, cy - 70, words, {
+      fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffffff',
+    }).setOrigin(0.5).setDepth(31);
+    const again = makeButton(this, cx - 130, cy + 50, 230, 70, 'Play again', 32);
+    const choose = makeButton(this, cx + 130, cy + 50, 230, 70, 'Choose map', 32);
+    again.on('pointerdown', () => this.scene.restart({ mapKey: this.mapKey }));
+    choose.on('pointerdown', () => this.scene.start('ChooseMapScene'));
+  }
+
+  // ---------------------------------------------------------
+  //  Casualties
+  // ---------------------------------------------------------
+
+  // Make one new casualty at the start of a route.
+  // "entry" is a type like 'minor_cut' (land, route 0),
+  // or { type, route } for someone from the water (see swim()).
+  spawnCasualty(entry) {
+    const type = typeof entry === 'string' ? entry : entry.type;
+    const routeIndex = typeof entry === 'string' ? 0 : entry.route;
+    const info = CASUALTY_TYPES[type];
+    const route = this.map.routes[routeIndex];
+    const start = tileCentre(route[0]);
+    const casualty = this.add.image(start.x, start.y, type);
+    casualty.type = type;
+    casualty.route = route;
+    casualty.routeLength = routeLength(route);
+    casualty.speed = info.speed;
+    casualty.maxHealthNeeded = info.healthNeeded;
+    casualty.healthNeeded = info.healthNeeded;   // treatment still needed
+    casualty.reward = info.reward;
+    casualty.leak = info.leak;
+    casualty.untreatedFor = 0;   // seconds since a tower last treated them
+    casualty.nextPoint = 1;      // which corner they are heading for next
+    casualty.age = 0;            // how long they have been walking (for the wobble)
+    casualty.travelled = 0;      // how far along their route
+    casualty.swimmer = routeIndex === WATER && this.map.routes.length > 1;   // PART B: gets a blue ring
+    this.casualties.push(casualty);
+  }
+
+  // Move one casualty a little way along their route
+  walk(casualty, seconds) {
+    const target = tileCentre(casualty.route[casualty.nextPoint]);
+
+    // How far is it to the next corner?
+    const dx = target.x - casualty.x;
+    const dy = target.y - casualty.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    const step = casualty.speed * seconds;   // how far we can walk this frame
+
+    if (distance <= step) {
+      // Close enough: jump onto the corner and aim for the next one
+      casualty.x = target.x;
+      casualty.y = target.y;
+      casualty.nextPoint++;
+      if (casualty.nextPoint >= casualty.route.length) {
+        casualty.reachedED = true;   // they made it to the ED
+      }
+    } else {
+      // Walk a little way towards the corner
+      casualty.x += (dx / distance) * step;
+      casualty.y += (dy / distance) * step;
+    }
+    casualty.travelled += step;
+
+    // A small wobble so it looks like walking
+    casualty.age += seconds;
+    casualty.angle = Math.sin(casualty.age * 10) * 6;
+
+    // Leaking: serious cases get worse when nobody is treating them
+    casualty.untreatedFor += seconds;
+    if (casualty.leak > 0 && casualty.untreatedFor >= SECONDS_BEFORE_LEAK) {
+      casualty.healthNeeded = Math.min(
+        casualty.maxHealthNeeded,                          // never worse than when they arrived
+        casualty.healthNeeded + casualty.leak * seconds
+      );
+    }
+  }
+
+  // ---------------------------------------------------------
+  //  Building towers
+  // ---------------------------------------------------------
+
+  // Can the picked tower go on this tile? Gives back a reason if not.
+  whyNotBuild(col, row) {
+    const info = TOWER_TYPES[this.selectedTower];
+    const letter = this.grid[row][col];
+    if (!info.canBuildOn.includes(letter)) {
+      return info.name + ' cannot go on ' + GROUND_NAMES[letter];
+    }
+    if (this.towers.some(t => t.col === col && t.row === row)) {
+      return 'There is already a tower here';
+    }
+    if (this.carePoints < info.cost) {
+      return 'Not enough care points (' + info.name + ' costs ' + info.cost + ')';
+    }
+    return null;   // null means "no problem"
+  }
+
+  // Which map square is under the pointer? (null if it's off the map)
+  squareUnder(pointer) {
+    const col = Math.floor(pointer.worldX / TILE);
+    const row = Math.floor(pointer.worldY / TILE);
+    if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
+    return { col, row };
+  }
+
+  // The preview follows the pointer: green if you can build there, red if not
+  updatePreview(pointer, overUI) {
+    const square = this.squareUnder(pointer);
+    if (this.gameOver || !square || overUI.length > 0) {
+      this.previewCircle.setVisible(false);
+      this.previewImage.setVisible(false);
+      return;
+    }
+    const info = TOWER_TYPES[this.selectedTower];
+    const pos = tileCentre([square.col, square.row]);
+    const colour = this.whyNotBuild(square.col, square.row) ? 0xe53935 : 0x43a047;   // red or green
+    this.previewCircle.setPosition(pos.x, pos.y).setRadius(info.range)
+      .setFillStyle(colour, 0.2).setStrokeStyle(3, colour, 0.9).setVisible(true);
+    this.previewImage.setTexture(this.selectedTower).setPosition(pos.x, pos.y).setVisible(true);
+  }
+
+  // Show a message for 1.5 seconds
+  // (isHint = true shows it in dark grey instead of red, for helpful tips)
+  showMessage(words, isHint = false, milliseconds = 1500) {
+    this.messageText.setText(words).setVisible(true);
+    this.messageText.setBackgroundColor(isHint ? '#000000cc' : '#b71c1cdd');
+    if (this.messageTimer) this.messageTimer.remove();
+    this.messageTimer = this.time.delayedCall(milliseconds, () => this.messageText.setVisible(false));
+  }
+
+  // The player tapped somewhere
+  handleTap(pointer, overUI) {
+    // After winning or losing, only the two buttons do anything
+    if (this.gameOver) return;
+
+    // Taps on the panel are not for building
+    if (overUI.length > 0) return;
+
+    const square = this.squareUnder(pointer);
+    if (!square) return;
+    const { col, row } = square;
+
+    // Can we build the picked tower here?
+    const problem = this.whyNotBuild(col, row);
+
+    // STEP 7: on a touch screen there is no hovering, so the first tap
+    // on a square only shows the preview. A second tap on the same square builds.
+    if (pointer.wasTouch) {
+      const sameSquare = this.pendingTile && this.pendingTile.col === col && this.pendingTile.row === row;
+      if (!sameSquare || problem) {
+        this.pendingTile = problem ? null : { col, row };
+        this.updatePreview(pointer, overUI);
+        if (problem) this.showMessage(problem);
+        else this.showMessage('Tap again to build', true);
+        return;
+      }
+    }
+    this.pendingTile = null;
+
+    if (problem) {
+      this.showMessage(problem);
+      return;
+    }
+
+    // All good: pay, and build it
+    const info = TOWER_TYPES[this.selectedTower];
+    this.carePoints -= info.cost;
+    this.updatePanel();
+
+    const pos = tileCentre([col, row]);
+    // A faint circle showing how far this tower reaches
+    this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
+      .setStrokeStyle(2, 0xffffff, 0.35);
+    const tower = this.add.image(pos.x, pos.y, this.selectedTower);
+    tower.info = info;   // remember its range, treatment and speed
+    tower.col = col;
+    tower.row = row;
+    tower.cooldown = 0;   // seconds until it can treat again
+    this.towers.push(tower);
+
+    // Hide the preview now the tower is built, so only its white range circle shows.
+    // (With a mouse, the preview comes back as soon as you move.)
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+  }
+
+  // A tower picks someone in range and treats them
+  updateTower(tower, seconds) {
+    tower.cooldown -= seconds;
+    if (tower.cooldown > 0) return;   // still busy, try again next frame
+
+    // Find everyone within range who still needs treatment
+    const inRange = this.casualties.filter(c =>
+      !c.healed &&
+      Phaser.Math.Distance.Between(tower.x, tower.y, c.x, c.y) <= tower.info.range
+    );
+    if (inRange.length === 0) return;      // nobody to treat
+
+    // Treat whoever is closest to the ED (has the least distance left to walk)
+    inRange.sort((a, b) => (a.routeLength - a.travelled) - (b.routeLength - b.travelled));
+    const patient = inRange[0];
+    patient.healthNeeded -= tower.info.healPerHit;
+    patient.untreatedFor = 0;   // the leak clock starts again
+    tower.cooldown = tower.info.secondsPerHit;
+
+    // Remember the beam for a moment so we can draw it
+    patient.beamTime = 0.15;
+    patient.beamFrom = tower;
+
+    if (patient.healthNeeded <= 0) {
+      patient.healed = true;
+      this.carePoints += patient.reward;   // earn care points
+      // A green "+" floats up where they were
+      const plus = this.add.text(patient.x, patient.y - 20, '+', {
+        fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#1a9e3a',
+      }).setOrigin(0.5).setDepth(11);
+      this.tweens.add({
+        targets: plus, y: plus.y - 40, alpha: 0, duration: 700,
+        onComplete: () => plus.destroy(),
+      });
+    }
+  }
+
+  // Draw health bars and treatment beams
+  drawOverlay(seconds) {
+    const g = this.overlay;
+    g.clear();
+    for (const c of this.casualties) {
+      // Green beam from the tower while being treated
+      if (c.beamTime > 0) {
+        c.beamTime -= seconds;
+        g.lineStyle(4, 0x1a9e3a, 0.9);
+        g.lineBetween(c.beamFrom.x, c.beamFrom.y, c.x, c.y);
+      }
+      // PART B: a blue ring round anyone who came in from the water
+      if (c.swimmer) {
+        g.lineStyle(3, 0x1e88e5, 0.9);
+        g.strokeCircle(c.x, c.y, 26);
+      }
+      // Health bar: dark background, red part = treatment still needed
+      const width = 40;
+      const left = c.x - width / 2;
+      const top = c.y - 34;
+      g.fillStyle(0x222222, 0.8);
+      g.fillRect(left, top, width, 6);
+      g.fillStyle(0xe53935, 1);
+      g.fillRect(left, top, width * (c.healthNeeded / c.maxHealthNeeded), 6);
+    }
+  }
+
+  // ---------------------------------------------------------
+  //  update(): Phaser runs this about 60 times a second.
+  //  "delta" is how many milliseconds have passed since the last time.
+  // ---------------------------------------------------------
+  update(time, delta) {
+    if (this.gameOver) return;   // everything stops when the game ends
+    const seconds = delta / 1000;
+
+    // 1. Everyone walks
+    for (const casualty of this.casualties) {
+      this.walk(casualty, seconds);
+    }
+
+    // 2. Every tower gets a turn to treat someone
+    for (const tower of this.towers) {
+      this.updateTower(tower, seconds);
+    }
+
+    // 3. Anyone who reached the ED uses up ED capacity:
+    //    as much as the treatment they still need
+    for (const casualty of this.casualties) {
+      if (casualty.reachedED) {
+        this.edCapacity -= Math.round(casualty.healthNeeded);   // whole numbers only
+        this.cameras.main.shake(150, 0.004);   // a little shake so you notice
+      }
+    }
+
+    // 4. Remove anyone who reached the ED or was fully treated
+    for (const casualty of this.casualties) {
+      if (casualty.reachedED || casualty.healed) casualty.destroy();
+    }
+    this.casualties = this.casualties.filter(c => !c.reachedED && !c.healed);
+
+    // 5. Draw the bars and beams on top
+    this.drawOverlay(seconds);
+
+    // 6. Lost?
+    if (this.edCapacity <= 0) {
+      this.updatePanel();
+      this.endGame(false);
+      return;
+    }
+
+    // 7. Send out the next casualty, start the next wave, or win
+    this.updateWave(seconds);
+  }
+}
+
+// The game settings
+const config = {
+  type: Phaser.AUTO,                  // let Phaser pick the best way to draw
+  width: MAP_WIDTH + PANEL_WIDTH,     // 1232: the map plus the side panel
+  height: MAP_HEIGHT,                 // 576
+  backgroundColor: '#000000',
+  scale: {
+    mode: Phaser.Scale.FIT,               // shrink or grow to fit the screen
+    autoCenter: Phaser.Scale.CENTER_BOTH, // keep it in the middle
+  },
+  scene: [ChooseMapScene, MapScene],      // the first one listed starts first
+};
+
+// Start the game!
+// (Saved as window.game so we can peek at it from the browser's developer tools.)
+window.game = new Phaser.Game(config);
