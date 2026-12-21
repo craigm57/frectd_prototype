@@ -308,6 +308,52 @@ function makeButton(scene, x, y, width, height, words, depth) {
   return box;
 }
 
+// The full-screen button. Tapping it hides the browser's bars, so the game can
+// grow to fill the phone. Tapping it again brings them back.
+// With withWords it says "Full screen"; without, it is just a small icon.
+function makeFullScreenButton(scene, x, y, width, height, depth, withWords) {
+  // Some browsers (such as on iPhones) can't do this, so leave the button out
+  if (!scene.scale.fullscreen.available) return;
+
+  const box = scene.add.rectangle(x, y, width, height, 0x1b3a2a, 0.95)
+    .setStrokeStyle(2, 0xffffff, 0.8).setDepth(depth).setInteractive();
+  const icon = scene.add.graphics({ x: withWords ? x - width / 2 + 45 : x, y }).setDepth(depth + 1);
+  const label = scene.add.text(x + 25, y, '', { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffffff' })
+    .setOrigin(0.5).setDepth(depth + 1).setVisible(withWords);
+
+  // Draw four corners: pointing outwards for "bigger", inwards for "smaller"
+  const refresh = () => {
+    const isFull = scene.scale.isFullscreen;
+    const corner = isFull ? 4 : 12;   // how far each corner's point is from the middle
+    const end = isFull ? 12 : 4;      // how far its two ends are from the middle
+    icon.clear().lineStyle(3, 0xffffff, 1);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        icon.beginPath();
+        icon.moveTo(sx * end, sy * corner);
+        icon.lineTo(sx * corner, sy * corner);
+        icon.lineTo(sx * corner, sy * end);
+        icon.strokePath();
+      }
+    }
+    label.setText(isFull ? 'Exit full screen' : 'Full screen');
+  };
+  refresh();
+
+  // Browsers only allow full screen when a finger lifts, so this uses
+  // 'pointerup' where our other buttons use 'pointerdown'.
+  box.on('pointerup', () => scene.scale.toggleFullscreen());
+
+  // Redraw whenever full screen starts or stops, even if the player left it
+  // with the phone's Back gesture. Stop listening when this screen closes.
+  scene.scale.on('enterfullscreen', refresh);
+  scene.scale.on('leavefullscreen', refresh);
+  scene.events.once('shutdown', () => {
+    scene.scale.off('enterfullscreen', refresh);
+    scene.scale.off('leavefullscreen', refresh);
+  });
+}
+
 // Pictures both scenes need
 function loadPictures(scene) {
   scene.load.image('grass', 'assets/towerDefense_tile119.png');
@@ -351,6 +397,8 @@ class ChooseMapScene extends Phaser.Scene {
       const box = makeButton(this, x, y, 380, 100, map.name + '\n' + map.waves.length + ' waves', 1);
       box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
     });
+
+    makeFullScreenButton(this, width / 2, 490, 380, 80, 1, true);
   }
 }
 
@@ -480,9 +528,12 @@ class MapScene extends Phaser.Scene {
     this.add.rectangle(left, 0, PANEL_WIDTH, MAP_HEIGHT, 0x1e2a24).setOrigin(0, 0)
       .setDepth(19).setInteractive();
 
-    this.careText = this.add.text(left + 12, 12, '', PANEL_TEXT).setDepth(20);
-    this.edText = this.add.text(left + 12, 40, '', PANEL_TEXT).setDepth(20);
-    this.waveText = this.add.text(left + 12, 68, '', {
+    // Slightly smaller words, to leave room for the full-screen button beside them
+    const numbers = { ...PANEL_TEXT, fontSize: '17px' };
+    this.careText = this.add.text(left + 8, 12, '', numbers).setDepth(20);
+    this.edText = this.add.text(left + 8, 40, '', numbers).setDepth(20);
+    makeFullScreenButton(this, left + PANEL_WIDTH - 24, 34, 40, 56, 20, false);
+    this.waveText = this.add.text(left + 8, 68, '', {
       ...PANEL_TEXT, fontStyle: 'normal', fontSize: '17px', wordWrap: { width: PANEL_WIDTH - 20 },
     }).setDepth(20);
 
@@ -903,6 +954,7 @@ const config = {
   scale: {
     mode: Phaser.Scale.FIT,               // shrink or grow to fit the screen
     autoCenter: Phaser.Scale.CENTER_BOTH, // keep it in the middle
+    fullscreenTarget: document.documentElement, // full screen shows the whole page
   },
   scene: [ChooseMapScene, MapScene],      // the first one listed starts first
 };
@@ -910,3 +962,11 @@ const config = {
 // Start the game!
 // (Saved as window.game so we can peek at it from the browser's developer tools.)
 window.game = new Phaser.Game(config);
+
+// In full screen, ask the phone to stay sideways. Computers and some phones
+// refuse, which does no harm, so we ignore the refusal.
+window.game.scale.on('enterfullscreen', () => {
+  if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('landscape').catch(() => {});
+  }
+});
