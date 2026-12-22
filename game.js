@@ -10,16 +10,19 @@
 //  PART A: several maps to choose from, and a side panel for the menu
 //  STEP 8: targeting modes: tap a placed tower to choose who it treats first
 //
-//  Each map is 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
-//  so the map is 1024 x 576 pixels. The side panel adds 208 pixels on the right.
+//  STEP 9: maps can have different sizes, plus a bigger 20 x 11 map
+//
+//  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
+//  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
+//  A bigger map keeps 64-pixel tiles and simply makes the whole picture bigger.
+//  Phaser then shrinks the picture to fit the screen, so speeds and ranges
+//  mean the same number of tiles on every map.
 // =============================================================
 
 const TILE = 64;           // size of one tile, in pixels
-const COLS = 16;           // tiles across
-const ROWS = 9;            // tiles down
-const MAP_WIDTH = COLS * TILE;    // 1024
-const MAP_HEIGHT = ROWS * TILE;   // 576
-const PANEL_WIDTH = 208;          // the side panel to the right of the map
+const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
+const MENU_WIDTH = 1232;   // the "Choose a map" screen is the size of a 16 x 9 map plus the panel
+const MENU_HEIGHT = 576;
 
 // -------------------------------------------------------------
 //  Map letters. Each letter is one tile:
@@ -102,17 +105,39 @@ function slower(waves, extraSeconds) {
   return waves.map(wave => ({ gap: wave.gap + extraSeconds, list: wave.list }));
 }
 
+// Six waves for maps with two entrances. The triathlon and the bigger map share them.
+// many() sends people in by route 0 and swim() by route 1. On the triathlon route 1 is
+// the water; on the bigger map it is the top entrance.
+const TWO_ENTRANCE_WAVES = [
+  // 1: land, minor cuts
+  { gap: 1.8, list: [...many('minor_cut', 10)] },
+  // 2: water, minor cuts and sprains
+  { gap: 1.5, list: [...swim('minor_cut', 8), ...swim('sprain_or_faint', 6)] },
+  // 3: land walking wounded, and water minor cuts, taking turns
+  { gap: 1.3, list: mix(many('walking_wounded', 12), swim('minor_cut', 10)) },
+  // 4: land, stretcher cases and walking wounded
+  { gap: 1.3, list: [...many('walking_wounded', 6), 'stretcher_case', ...many('walking_wounded', 6),
+                     'stretcher_case'] },
+  // 5: water, a larger group coming in faster
+  { gap: 0.7, list: [...swim('minor_cut', 10), ...swim('sprain_or_faint', 6), ...swim('minor_cut', 10)] },
+  // 6: land cardiac arrest and stretcher cases, water minor cuts and sprains
+  { gap: 1.3, list: mix(['stretcher_case', 'cardiac_arrest', ...many('walking_wounded', 4), 'stretcher_case'],
+                        [...swim('minor_cut', 8), ...swim('sprain_or_faint', 4)]) },
+];
+
 // -------------------------------------------------------------
 //  PART A: the maps. Each map has:
 //   name:     shown on the start screen
-//   grid:     the letters, one string per row
+//   grid:     the letters, one string per row (any size: the game counts the rows and columns)
 //   routes:   the path(s) casualties walk, as lists of [column, row] corners.
 //             The first corner is just off the left edge.
+//   entrances: names for the routes, if there is more than one
 //   hospital: which picture, and the column and row of its top-left corner
 //   rocks:    [column, row, picture] rocks drawn on rough ground
 //   blocks:   big blocked things drawn as coloured boxes: [column, row, width, height, kind]
 //             Any other B square gets a tree.
 //   waves:    the waves for this map
+//   messageCol: (optional) the column to centre messages on, to keep them off an entrance
 // -------------------------------------------------------------
 const MAPS = {
   park: {
@@ -203,27 +228,47 @@ const MAPS = {
       [[-1, 6], [8, 6], [8, 4], [14, 4]],   // route 0: land entrance
       [[-1, 1], [8, 1], [8, 4], [14, 4]],   // route 1: water entrance (WATER)
     ],
+    entrances: ['LAND', 'WATER'],
     hospital: { image: 'hospital_tall', col: 14, row: 3 },
     rocks: [],
     blocks: [
       [10, 1, 2, 2, 'stall'],
     ],
-    waves: [
-      // 1: land, minor cuts
-      { gap: 1.8, list: [...many('minor_cut', 10)] },
-      // 2: water, minor cuts and sprains
-      { gap: 1.5, list: [...swim('minor_cut', 8), ...swim('sprain_or_faint', 6)] },
-      // 3: land walking wounded, and water minor cuts, taking turns
-      { gap: 1.3, list: mix(many('walking_wounded', 12), swim('minor_cut', 10)) },
-      // 4: land, stretcher cases and walking wounded
-      { gap: 1.3, list: [...many('walking_wounded', 6), 'stretcher_case', ...many('walking_wounded', 6),
-                         'stretcher_case'] },
-      // 5: water, a larger group coming in faster
-      { gap: 0.7, list: [...swim('minor_cut', 10), ...swim('sprain_or_faint', 6), ...swim('minor_cut', 10)] },
-      // 6: land cardiac arrest and stretcher cases, water minor cuts and sprains
-      { gap: 1.3, list: mix(['stretcher_case', 'cardiac_arrest', ...many('walking_wounded', 4), 'stretcher_case'],
-                            [...swim('minor_cut', 8), ...swim('sprain_or_faint', 4)]) },
+    waves: TWO_ENTRANCE_WAVES,
+  },
+
+  // STEP 9: a bigger map, 20 x 11, with two entrances (the left and the top).
+  two_gates: {
+    name: 'Two gates (bigger)',
+    grid: [
+      'BB........P....BBBBB',
+      'PPPPPPP.B.P....BBBBB',
+      'BB....P...P....BBBBB',
+      'BB.NN.P...PPPPPPP...',
+      '...NN.P.BB......P.BB',
+      'RRPPPPP.BB.NNN..P.BB',
+      'RRP...B...PPPPPPP...',
+      'RRP.......P.........',
+      'R.P..BB...P.RR....HH',
+      'RRPPPPPPPPPPPPPPPPHH',
+      'RR....NNN...RR....HH',
     ],
+    routes: [
+      [[-1, 1], [6, 1], [6, 5], [2, 5], [2, 9], [18, 9]],               // route 0: from the left
+      [[10, -1], [10, 3], [16, 3], [16, 6], [10, 6], [10, 9], [18, 9]], // route 1: from the top
+    ],
+    entrances: ['LEFT', 'TOP'],
+    messageCol: 5,   // keep messages away from the top entrance
+    hospital: { image: 'hospital_tall', col: 18, row: 8 },
+    rocks: [[1, 7, 'rock1'], [0, 10, 'rock2']],
+    blocks: [
+      [15, 0, 5, 3, 'stage'],
+      [0, 2, 2, 2, 'stall'],
+      [5, 8, 2, 1, 'stall'],
+      [8, 4, 2, 2, 'building'],
+      [18, 4, 2, 2, 'building'],
+    ],
+    waves: TWO_ENTRANCE_WAVES,
   },
 };
 
@@ -417,19 +462,20 @@ class ChooseMapScene extends Phaser.Scene {
   }
 
   create() {
-    const width = MAP_WIDTH + PANEL_WIDTH;
-    this.add.rectangle(0, 0, width, MAP_HEIGHT, 0x2e7d4f).setOrigin(0, 0);
+    const width = MENU_WIDTH;
+    this.scale.setGameSize(MENU_WIDTH, MENU_HEIGHT);   // the last map may have been a different size
+    this.add.rectangle(0, 0, width, MENU_HEIGHT, 0x2e7d4f).setOrigin(0, 0);
     this.add.text(width / 2, 70, 'Choose a map', {
       fontFamily: FONT, fontSize: '44px', fontStyle: 'bold', color: '#ffffff',
     }).setOrigin(0.5);
 
-    // One button per map, in two columns
+    // One button per map, in three columns
     const keys = Object.keys(MAPS);
     keys.forEach((key, i) => {
       const map = MAPS[key];
-      const x = width / 2 + (i % 2 === 0 ? -220 : 220);
-      const y = 200 + Math.floor(i / 2) * 140;
-      const box = makeButton(this, x, y, 380, 100, map.name + '\n' + map.waves.length + ' waves', 1);
+      const x = width / 2 + (i % 3 - 1) * 380;
+      const y = 200 + Math.floor(i / 3) * 140;
+      const box = makeButton(this, x, y, 350, 100, map.name + '\n' + map.waves.length + ' waves', 1);
       box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
     });
 
@@ -451,10 +497,21 @@ class MapScene extends Phaser.Scene {
     this.map = MAPS[this.mapKey];
     this.grid = this.map.grid;
     this.waves = this.map.waves;
+
+    // STEP 9: work out the sizes from the grid, so any size of map works
+    this.rows = this.grid.length;
+    this.cols = this.grid[0].length;
+    this.mapWidth = this.cols * TILE;
+    this.mapHeight = this.rows * TILE;
+    // Taller maps are shrunk more to fit the screen, so we enlarge the panel to
+    // match. That way its words and buttons look the same size on every map.
+    this.panelScale = this.mapHeight / MENU_HEIGHT;   // 1 for 9 rows, 1.22 for 11 rows
   }
 
   // create(): runs every time a game starts, to build the screen
   create() {
+    // STEP 9: make the game picture the right size for this map
+    this.scale.setGameSize(Math.round(this.mapWidth + PANEL_WIDTH * this.panelScale), this.mapHeight);
     this.drawMap();
 
     // Towers are built by tapping, so we start with none
@@ -474,10 +531,12 @@ class MapScene extends Phaser.Scene {
     this.input.on('pointermove', (pointer, overUI) => this.updatePreview(pointer, overUI));
 
     // A short message at the top of the map, for "can't build here" etc.
-    this.messageText = this.add.text(MAP_WIDTH / 2, 10, '', {
+    // It goes in the middle, unless the map asks for a different column.
+    const messageX = this.map.messageCol ? this.map.messageCol * TILE : this.mapWidth / 2;
+    this.messageText = this.add.text(messageX, 10, '', {
       fontFamily: FONT, fontSize: '20px', color: '#ffffff',
       backgroundColor: '#b71c1cdd', padding: { x: 8, y: 4 },
-    }).setOrigin(0.5, 0).setDepth(20).setVisible(false);
+    }).setOrigin(0.5, 0).setDepth(20).setScale(this.panelScale).setVisible(false);
 
     // When the player taps or clicks, try to build there.
     // "overUI" is a list of buttons or panel items under the pointer.
@@ -497,8 +556,8 @@ class MapScene extends Phaser.Scene {
   // Draw the tiles, rocks, scenery and hospital for the chosen map
   drawMap() {
     // 1. Every square gets its ground picture
-    for (let row = 0; row < ROWS; row++) {
-      for (let col = 0; col < COLS; col++) {
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
         const letter = this.grid[row][col];
         // setOrigin(0, 0) means "x, y is the top-left corner of the picture"
         this.add.image(col * TILE, row * TILE, TILE_IMAGES[letter]).setOrigin(0, 0);
@@ -539,8 +598,8 @@ class MapScene extends Phaser.Scene {
     }
 
     // 4. Any other blocked square gets a tree
-    for (let row = 0; row < ROWS; row++) {
-      for (let col = 0; col < COLS; col++) {
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
         if (this.grid[row][col] === 'B' && !covered.has(col + ',' + row)) {
           this.add.image(col * TILE, row * TILE, 'tree').setOrigin(0, 0);
         }
@@ -557,10 +616,14 @@ class MapScene extends Phaser.Scene {
   // ---------------------------------------------------------
 
   createPanel() {
-    const left = MAP_WIDTH;
+    // Everything is placed as if the panel started at 0 and the map had 9 rows.
+    // At the end we move it all to the right of the map and scale it, in one go.
+    const left = 0;
+    const alreadyThere = this.children.list.length;   // how many things are on screen so far
+
     // The dark background. setInteractive() makes it "catch" taps, so tapping
     // the panel never builds a tower.
-    this.add.rectangle(left, 0, PANEL_WIDTH, MAP_HEIGHT, 0x1e2a24).setOrigin(0, 0)
+    this.add.rectangle(left, 0, PANEL_WIDTH, MENU_HEIGHT, 0x1e2a24).setOrigin(0, 0)
       .setDepth(19).setInteractive();
 
     // Slightly smaller words, to leave room for the full-screen button beside them
@@ -574,6 +637,10 @@ class MapScene extends Phaser.Scene {
 
     this.createTowerMenu(left + 6, 126);
     this.createTargetMenu(left + 6, 126);   // STEP 8: hidden until a placed tower is tapped
+
+    // STEP 9: gather up everything we just made into one container
+    const panelParts = this.children.list.slice(alreadyThere);
+    this.add.container(this.mapWidth, 0, panelParts).setScale(this.panelScale).setDepth(19);
   }
 
   // One button per tower, stacked in the panel, cheapest first
@@ -736,9 +803,10 @@ class MapScene extends Phaser.Scene {
     // PART B: on a map with two entrances, warn which way this wave is coming
     this.waveFrom = null;
     if (this.map.routes.length > 1) {
-      const byWater = wave.list.some(entry => entry.route === WATER);
-      const byLand = wave.list.some(entry => entry.route !== WATER);
-      this.waveFrom = byWater && byLand ? 'LAND and WATER' : byWater ? 'the WATER' : 'LAND';
+      // Keep the names of the entrances that somebody in this wave uses
+      // (a plain name such as 'minor_cut' has no route, which means route 0)
+      const used = this.map.entrances.filter((name, i) => wave.list.some(entry => (entry.route || 0) === i));
+      this.waveFrom = used.join(' and ');
       this.showMessage('Next wave: from ' + this.waveFrom, true, 4000);
     }
   }
@@ -771,7 +839,7 @@ class MapScene extends Phaser.Scene {
     this.previewImage.setVisible(false);
     const words = won ? 'All waves cleared!' : 'ED overwhelmed';
     const colour = won ? 0x1b5e20 : 0xb71c1c;
-    const cx = MAP_WIDTH / 2, cy = MAP_HEIGHT / 2;
+    const cx = this.mapWidth / 2, cy = this.mapHeight / 2;
     this.add.rectangle(cx, cy, 560, 260, colour, 0.95).setDepth(30).setInteractive();
     this.add.text(cx, cy - 70, words, {
       fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffffff',
@@ -808,7 +876,7 @@ class MapScene extends Phaser.Scene {
     casualty.nextPoint = 1;      // which corner they are heading for next
     casualty.age = 0;            // how long they have been walking (for the wobble)
     casualty.travelled = 0;      // how far along their route
-    casualty.swimmer = routeIndex === WATER && this.map.routes.length > 1;   // PART B: gets a blue ring
+    casualty.swimmer = this.map.routes.length > 1 && this.map.entrances[routeIndex] === 'WATER';   // PART B: gets a blue ring
     this.casualties.push(casualty);
   }
 
@@ -880,7 +948,7 @@ class MapScene extends Phaser.Scene {
   squareUnder(pointer) {
     const col = Math.floor(pointer.worldX / TILE);
     const row = Math.floor(pointer.worldY / TILE);
-    if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
+    if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) return null;
     return { col, row };
   }
 
@@ -1095,8 +1163,8 @@ class MapScene extends Phaser.Scene {
 // The game settings
 const config = {
   type: Phaser.AUTO,                  // let Phaser pick the best way to draw
-  width: MAP_WIDTH + PANEL_WIDTH,     // 1232: the map plus the side panel
-  height: MAP_HEIGHT,                 // 576
+  width: MENU_WIDTH,                  // each map then sets its own size
+  height: MENU_HEIGHT,
   backgroundColor: '#000000',
   scale: {
     mode: Phaser.Scale.FIT,               // shrink or grow to fit the screen
