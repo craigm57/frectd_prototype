@@ -8,6 +8,7 @@
 //  STEP 7: phone-friendly: tap once to preview, tap again to build
 //  Later: RRV and marquee towers; sprain and stretcher casualties; leaking
 //  PART A: several maps to choose from, and a side panel for the menu
+//  STEP 8: targeting modes: tap a placed tower to choose who it treats first
 //
 //  Each map is 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so the map is 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -271,6 +272,40 @@ const TOWER_TYPES = {
     canBuildOn: ['.'],
   },
 };
+
+// STEP 8: targeting modes: who a tower treats first when several people are in range.
+//   name:  shown on the button
+//   hint:  the small words under the name
+//   score: gives each casualty a number. The LOWEST number is treated first.
+//          A minus sign flips the order, so the biggest value wins instead.
+const TARGET_MODES = {
+  first:      { name: 'First',      hint: 'nearest the ED',        score: (tower, c) => distanceToED(c) },
+  last:       { name: 'Last',       hint: 'furthest from the ED',  score: (tower, c) => -distanceToED(c) },
+  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
+  weakest:    { name: 'Weakest',    hint: 'needs most treatment',  score: (tower, c) => -c.healthNeeded },
+  healthiest: { name: 'Healthiest', hint: 'needs least treatment', score: (tower, c) => c.healthNeeded },
+};
+const START_TARGET_MODE = 'first';   // what every new tower uses
+
+// How far a casualty still has to walk to reach the ED, in pixels
+function distanceToED(casualty) {
+  return casualty.routeLength - casualty.travelled;
+}
+
+// How far a casualty is from a tower, in a straight line
+function distanceToTower(tower, casualty) {
+  return Phaser.Math.Distance.Between(tower.x, tower.y, casualty.x, casualty.y);
+}
+
+// Pick one casualty from a list, using the tower's targeting mode
+function choosePatient(tower, casualties) {
+  const score = TARGET_MODES[tower.targetMode].score;
+  const sorted = [...casualties].sort((a, b) =>
+    score(tower, a) - score(tower, b) ||      // lowest score first...
+    distanceToED(a) - distanceToED(b)         // ...and if it's a tie, nearest the ED
+  );
+  return sorted[0];
+}
 
 // STEP 5: how much the ED can take. A casualty who arrives
 // takes away whatever treatment they still need.
@@ -538,6 +573,7 @@ class MapScene extends Phaser.Scene {
     }).setDepth(20);
 
     this.createTowerMenu(left + 6, 126);
+    this.createTargetMenu(left + 6, 126);   // STEP 8: hidden until a placed tower is tapped
   }
 
   // One button per tower, stacked in the panel, cheapest first
@@ -578,6 +614,96 @@ class MapScene extends Phaser.Scene {
       const affordable = this.carePoints >= TOWER_TYPES[b.type].cost;
       b.icon.setAlpha(affordable ? 1 : 0.4);
       b.label.setAlpha(affordable ? 1 : 0.5);
+    }
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 8: choosing who a placed tower treats first
+  // ---------------------------------------------------------
+
+  // Build the targeting menu once. It sits in the same place as the tower menu,
+  // and we show one or the other.
+  createTargetMenu(left, top) {
+    this.openTower = null;      // the placed tower we are choosing for, if any
+    this.targetButtons = [];
+    const width = PANEL_WIDTH - 12, height = 58, gap = 6;
+
+    this.targetIcon = this.add.image(left + 28, top + 28, 'tent_simple').setScale(0.8).setDepth(21);
+    this.targetTitle = this.add.text(left + 60, top + 28, '', {
+      fontFamily: FONT, fontSize: '17px', fontStyle: 'bold', color: '#ffffff', wordWrap: { width: width - 62 },
+    }).setOrigin(0, 0.5).setDepth(21);
+
+    let y = top + 62;
+    for (const mode of Object.keys(TARGET_MODES)) {
+      const info = TARGET_MODES[mode];
+      const box = this.add.rectangle(left, y, width, height, 0x000000, 0.5)
+        .setOrigin(0, 0).setDepth(20).setInteractive();
+      const label = this.add.text(left + 12, y + 7, info.name, {
+        fontFamily: FONT, fontSize: '19px', fontStyle: 'bold', color: '#ffffff',
+      }).setDepth(21);
+      const hint = this.add.text(left + 12, y + 31, info.hint, {
+        fontFamily: FONT, fontSize: '16px', color: '#cfe3d6',
+      }).setDepth(21);
+      box.on('pointerdown', () => {
+        this.openTower.targetMode = mode;   // the tower uses this from its next treatment
+        this.refreshTargetMenu();
+      });
+      this.targetButtons.push({ mode, box, label, hint });
+      y += height + gap;
+    }
+
+    this.doneBox = this.add.rectangle(left, y, width, 60, 0x2e7d4f)
+      .setOrigin(0, 0).setStrokeStyle(2, 0xffffff, 0.8).setDepth(20).setInteractive();
+    this.doneLabel = this.add.text(left + width / 2, y + 30, 'Done', {
+      fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff',
+    }).setOrigin(0.5).setDepth(21);
+    this.doneBox.on('pointerdown', () => this.closeTargetMenu());
+
+    this.showTargetMenu(false);
+  }
+
+  // true: show the targeting menu. false: show the tower menu.
+  // (Phaser ignores taps on hidden things, so the hidden menu can't be pressed.)
+  showTargetMenu(show) {
+    for (const b of this.menuButtons) {
+      for (const thing of [b.box, b.icon, b.label]) thing.setVisible(!show);
+    }
+    for (const b of this.targetButtons) {
+      for (const thing of [b.box, b.label, b.hint]) thing.setVisible(show);
+    }
+    for (const thing of [this.targetIcon, this.targetTitle, this.doneBox, this.doneLabel]) {
+      thing.setVisible(show);
+    }
+  }
+
+  // The player tapped a placed tower
+  openTargetMenu(tower) {
+    this.closeTargetMenu();   // in case another tower was open
+    this.openTower = tower;
+    this.pendingTile = null;  // forget any half-finished phone tap
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+    // Light up this tower's range circle
+    tower.rangeCircle.setFillStyle(0xffd54f, 0.2).setStrokeStyle(4, 0xffd54f, 1);
+    this.targetIcon.setTexture(tower.texture.key);
+    this.targetTitle.setText(tower.info.name);
+    this.refreshTargetMenu();
+    this.showTargetMenu(true);
+  }
+
+  // Go back to the tower menu
+  closeTargetMenu() {
+    if (!this.openTower) return;
+    this.openTower.rangeCircle.setFillStyle(0xffffff, 0.06).setStrokeStyle(2, 0xffffff, 0.35);
+    this.openTower = null;
+    this.showTargetMenu(false);
+  }
+
+  // Outline the mode this tower is using in yellow
+  refreshTargetMenu() {
+    for (const b of this.targetButtons) {
+      const picked = b.mode === this.openTower.targetMode;
+      b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
     }
   }
 
@@ -640,6 +766,7 @@ class MapScene extends Phaser.Scene {
   // Win or lose: freeze the game and show a big message with two buttons
   endGame(won) {
     this.gameOver = true;
+    this.closeTargetMenu();
     this.previewCircle.setVisible(false);
     this.previewImage.setVisible(false);
     const words = won ? 'All waves cleared!' : 'ED overwhelmed';
@@ -735,13 +862,18 @@ class MapScene extends Phaser.Scene {
     if (!info.canBuildOn.includes(letter)) {
       return info.name + ' cannot go on ' + GROUND_NAMES[letter];
     }
-    if (this.towers.some(t => t.col === col && t.row === row)) {
+    if (this.towerAt(col, row)) {
       return 'There is already a tower here';
     }
     if (this.carePoints < info.cost) {
       return 'Not enough care points (' + info.name + ' costs ' + info.cost + ')';
     }
     return null;   // null means "no problem"
+  }
+
+  // The tower on this square, or undefined if there isn't one
+  towerAt(col, row) {
+    return this.towers.find(t => t.col === col && t.row === row);
   }
 
   // Which map square is under the pointer? (null if it's off the map)
@@ -755,7 +887,9 @@ class MapScene extends Phaser.Scene {
   // The preview follows the pointer: green if you can build there, red if not
   updatePreview(pointer, overUI) {
     const square = this.squareUnder(pointer);
-    if (this.gameOver || !square || overUI.length > 0) {
+    // STEP 8: no preview while choosing a targeting mode, or over a placed tower
+    if (this.gameOver || !square || overUI.length > 0 ||
+        this.openTower || this.towerAt(square.col, square.row)) {
       this.previewCircle.setVisible(false);
       this.previewImage.setVisible(false);
       return;
@@ -789,6 +923,18 @@ class MapScene extends Phaser.Scene {
     if (!square) return;
     const { col, row } = square;
 
+    // STEP 8: tapping a placed tower opens its targeting menu.
+    // If a menu is already open, tapping anywhere else on the map just closes it.
+    const tapped = this.towerAt(col, row);
+    if (tapped && tapped !== this.openTower) {
+      this.openTargetMenu(tapped);
+      return;
+    }
+    if (this.openTower) {
+      this.closeTargetMenu();
+      return;
+    }
+
     // Can we build the picked tower here?
     const problem = this.whyNotBuild(col, row);
 
@@ -818,10 +964,12 @@ class MapScene extends Phaser.Scene {
 
     const pos = tileCentre([col, row]);
     // A faint circle showing how far this tower reaches
-    this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
+    const rangeCircle = this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
       .setStrokeStyle(2, 0xffffff, 0.35);
     const tower = this.add.image(pos.x, pos.y, this.selectedTower);
     tower.info = info;   // remember its range, treatment and speed
+    tower.rangeCircle = rangeCircle;
+    tower.targetMode = START_TARGET_MODE;   // STEP 8: who it treats first
     tower.col = col;
     tower.row = row;
     tower.cooldown = 0;   // seconds until it can treat again
@@ -841,13 +989,12 @@ class MapScene extends Phaser.Scene {
     // Find everyone within range who still needs treatment
     const inRange = this.casualties.filter(c =>
       !c.healed &&
-      Phaser.Math.Distance.Between(tower.x, tower.y, c.x, c.y) <= tower.info.range
+      distanceToTower(tower, c) <= tower.info.range
     );
     if (inRange.length === 0) return;      // nobody to treat
 
-    // Treat whoever is closest to the ED (has the least distance left to walk)
-    inRange.sort((a, b) => (a.routeLength - a.travelled) - (b.routeLength - b.travelled));
-    const patient = inRange[0];
+    // STEP 8: the tower's targeting mode decides who is treated
+    const patient = choosePatient(tower, inRange);
     patient.healthNeeded -= tower.info.healPerHit;
     patient.untreatedFor = 0;   // the leak clock starts again
     tower.cooldown = tower.info.secondsPerHit;
