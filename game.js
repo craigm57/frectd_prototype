@@ -13,6 +13,7 @@
 //  STEP 9: maps can have different sizes, plus a bigger 20 x 11 map
 //  STEP 10: each game has its own list of waves, which can be changed during play
 //  STEP 11: map-wide factors: penalties and bonuses for speed and healing power
+//  STEP 12: building has its own function, and each tower has its own numbers
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -1141,8 +1142,21 @@ class MapScene extends Phaser.Scene {
       return;
     }
 
-    // All good: pay, and build it
-    const info = TOWER_TYPES[this.selectedTower];
+    // All good: build it
+    this.buildTower(this.selectedTower, col, row);
+
+    // Hide the preview now the tower is built, so only its white range circle shows.
+    // (With a mouse, the preview comes back as soon as you move.)
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+  }
+
+  // STEP 12: pay for a tower and put it on the map. Gives back the new tower.
+  // It does not check whether the tower is allowed there: whyNotBuild() does that first.
+  buildTower(type, col, row) {
+    // "{ ...a }" makes a copy. Each tower gets its own copy of the numbers, so
+    // changing one tower later (an upgrade) won't change the others of its type.
+    const info = { ...TOWER_TYPES[type] };
     this.carePoints -= info.cost;
     this.updatePanel();
 
@@ -1150,19 +1164,17 @@ class MapScene extends Phaser.Scene {
     // A faint circle showing how far this tower reaches
     const rangeCircle = this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
       .setStrokeStyle(2, 0xffffff, 0.35);
-    const tower = this.add.image(pos.x, pos.y, this.selectedTower);
-    tower.info = info;   // remember its range, treatment and speed
+    const tower = this.add.image(pos.x, pos.y, type);
+    tower.towerType = type;       // which kind it is, such as 'tent_simple'
+    tower.info = info;            // its own range, treatment and speed
+    tower.pointsPaid = info.cost; // care points spent on it so far (for a refund later)
     tower.rangeCircle = rangeCircle;
     tower.targetMode = START_TARGET_MODE;   // STEP 8: who it treats first
     tower.col = col;
     tower.row = row;
     tower.cooldown = 0;   // seconds until it can treat again
     this.towers.push(tower);
-
-    // Hide the preview now the tower is built, so only its white range circle shows.
-    // (With a mouse, the preview comes back as soon as you move.)
-    this.previewCircle.setVisible(false);
-    this.previewImage.setVisible(false);
+    return tower;
   }
 
   // A tower picks someone in range and treats them
