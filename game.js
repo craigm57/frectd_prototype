@@ -11,6 +11,7 @@
 //  STEP 8: targeting modes: tap a placed tower to choose who it treats first
 //
 //  STEP 9: maps can have different sizes, plus a bigger 20 x 11 map
+//  STEP 10: each game has its own list of waves, which can be changed during play
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -71,6 +72,8 @@ function many(type, count) {
 // STEP 5: the waves. Each wave has:
 //   gap:  seconds between one casualty and the next
 //   list: who comes, in order
+//   countdown: (optional) seconds to wait before the wave starts.
+//              Leave it out to use SECONDS_BEFORE_WAVE.
 const STANDARD_WAVES = [
   { gap: 2.0, list: [...many('minor_cut', 8)] },
   { gap: 1.6, list: [...many('minor_cut', 4), ...many('sprain_or_faint', 2), ...many('walking_wounded', 6)] },
@@ -103,6 +106,18 @@ function mix(a, b) {
 // The same waves, but with a longer gap between casualties (for shorter routes)
 function slower(waves, extraSeconds) {
   return waves.map(wave => ({ gap: wave.gap + extraSeconds, list: wave.list }));
+}
+
+// STEP 10: make a separate copy of a wave.
+// Writing "const b = a" does not copy a wave: a and b would be two names for the
+// same wave, so changing one would change the other. Here we build a new wave,
+// with a new list, and a new copy of each { type, route } entry in the list.
+// (Plain names such as 'minor_cut' are text, which can be shared safely.)
+function copyWave(wave) {
+  return {
+    ...wave,
+    list: wave.list.map(entry => (typeof entry === 'string' ? entry : { ...entry })),
+  };
 }
 
 // Six waves for maps with two entrances. The triathlon and the bigger map share them.
@@ -496,7 +511,9 @@ class MapScene extends Phaser.Scene {
     this.mapKey = data.mapKey || 'park';
     this.map = MAPS[this.mapKey];
     this.grid = this.map.grid;
-    this.waves = this.map.waves;
+    // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
+    // so every game starts with the map's original waves.
+    this.waves = this.map.waves.map(copyWave);
 
     // STEP 9: work out the sizes from the grid, so any size of map works
     this.rows = this.grid.length;
@@ -797,7 +814,8 @@ class MapScene extends Phaser.Scene {
     const wave = this.waves[this.waveNumber - 1];
     this.spawnQueue = [...wave.list];   // a copy of who is still to come
     this.spawnGap = wave.gap;
-    this.spawnTimer = SECONDS_BEFORE_WAVE;   // countdown before the first one
+    // Countdown before the first one ("??" means "or, if that is missing, use...")
+    this.spawnTimer = wave.countdown ?? SECONDS_BEFORE_WAVE;
     this.waveStarted = false;
 
     // PART B: on a map with two entrances, warn which way this wave is coming
@@ -809,6 +827,57 @@ class MapScene extends Phaser.Scene {
       this.waveFrom = used.join(' and ');
       this.showMessage('Next wave: from ' + this.waveFrom, true, 4000);
     }
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 10: changing the waves during play
+  //
+  //  Nothing in the game uses these three functions yet. They are here for later
+  //  ideas, such as Major Incident mode.
+  //
+  //  "number" is the wave number the player sees, so the first wave is 1.
+  //  Only waves after the current one can be changed. A wave becomes the current
+  //  one as soon as its countdown starts.
+  //  Each function gives back true if it worked, or false if it could not be done.
+  // ---------------------------------------------------------
+
+  // Is this the number of a wave that is still to come?
+  isUpcomingWave(number) {
+    return Number.isInteger(number) && number > this.waveNumber && number <= this.waves.length;
+  }
+
+  // Add an extra wave. It goes right after the current wave unless you give a number.
+  // Later waves move back by one. Examples:
+  //   this.addWave({ gap: 1.5, list: many('minor_cut', 6) });      // comes next
+  //   this.addWave({ gap: 1.5, list: swim('minor_cut', 6) }, 5);   // becomes wave 5
+  addWave(wave, number = this.waveNumber + 1) {
+    // The new wave can also go at the very end, one place after the last wave
+    const goodPlace = this.isUpcomingWave(number) || number === this.waves.length + 1;
+    if (this.gameOver || !goodPlace || wave.list.length === 0) return false;
+    // splice(where, how many to take out, what to put in). Lists count from 0,
+    // so wave 5 is at place 4.
+    this.waves.splice(number - 1, 0, copyWave(wave));
+    return true;
+  }
+
+  // Change a wave that is still to come. Give only the parts you want to change:
+  //   this.changeWave(4, { gap: 0.8 });          // casualties come closer together
+  //   this.changeWave(4, { countdown: 15 });     // delay: a longer wait before it starts
+  //   this.changeWave(4, { list: [...this.waves[3].list, 'stretcher_case'] });   // one more casualty
+  changeWave(number, changes) {
+    if (this.gameOver || !this.isUpcomingWave(number)) return false;
+    // Start with the old wave, then put the changes on top
+    const changed = copyWave({ ...this.waves[number - 1], ...changes });
+    if (changed.list.length === 0) return false;   // to get rid of a wave, use removeWave()
+    this.waves[number - 1] = changed;
+    return true;
+  }
+
+  // Take out a wave that is still to come. Later waves move forward by one.
+  removeWave(number) {
+    if (this.gameOver || !this.isUpcomingWave(number)) return false;
+    this.waves.splice(number - 1, 1);
+    return true;
   }
 
   // Called every frame: send out the next casualty when it's time
@@ -859,7 +928,7 @@ class MapScene extends Phaser.Scene {
   // or { type, route } for someone from the water (see swim()).
   spawnCasualty(entry) {
     const type = typeof entry === 'string' ? entry : entry.type;
-    const routeIndex = typeof entry === 'string' ? 0 : entry.route;
+    const routeIndex = typeof entry === 'string' ? 0 : (entry.route || 0);   // no route means route 0
     const info = CASUALTY_TYPES[type];
     const route = this.map.routes[routeIndex];
     const start = tileCentre(route[0]);
