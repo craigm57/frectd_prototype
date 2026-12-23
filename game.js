@@ -15,6 +15,7 @@
 //  STEP 11: map-wide factors: penalties and bonuses for speed and healing power
 //  STEP 12: building has its own function, and each tower has its own numbers
 //  STEP 13: a function to remove a tower
+//  STEP 14: a function to upgrade a tower
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -1169,6 +1170,7 @@ class MapScene extends Phaser.Scene {
     tower.towerType = type;       // which kind it is, such as 'tent_simple'
     tower.info = info;            // its own range, treatment and speed
     tower.pointsPaid = info.cost; // care points spent on it so far (for a refund later)
+    tower.level = 1;              // STEP 14: goes up by 1 with each upgrade
     tower.rangeCircle = rangeCircle;
     tower.targetMode = START_TARGET_MODE;   // STEP 8: who it treats first
     tower.col = col;
@@ -1193,6 +1195,30 @@ class MapScene extends Phaser.Scene {
     // destroy() takes a picture off the screen for good
     tower.rangeCircle.destroy();
     tower.destroy();
+    return true;
+  }
+
+  // STEP 14: pay to make one tower better. Nothing in the game uses this yet.
+  // Give the cost, and the new value of each number you want to change:
+  //   this.upgradeTower(tower, 40, { range: 180 });
+  //   this.upgradeTower(tower, 60, { healPerHit: 20, secondsPerHit: 0.4 });
+  // Gives back true if it worked, or false (and changes nothing) if the tower is not
+  // on the map, there are not enough care points, or a number is not a sensible one.
+  upgradeTower(tower, cost, changes) {
+    if (!this.towers.includes(tower)) return false;
+    if (!Number.isFinite(cost) || cost < 0 || this.carePoints < cost) return false;
+    const canChange = ['range', 'healPerHit', 'secondsPerHit'];
+    const names = Object.keys(changes);
+    const allGood = names.every(name =>
+      canChange.includes(name) && Number.isFinite(changes[name]) && changes[name] > 0);
+    if (names.length === 0 || !allGood) return false;
+
+    this.carePoints -= cost;
+    tower.pointsPaid += cost;
+    tower.level++;
+    Object.assign(tower.info, changes);             // copy the new numbers over the old ones
+    tower.rangeCircle.setRadius(tower.info.range);  // the circle must match the new range
+    this.updatePanel();
     return true;
   }
 
