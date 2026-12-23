@@ -14,6 +14,7 @@
 //  STEP 10: each game has its own list of waves, which can be changed during play
 //  STEP 11: map-wide factors: penalties and bonuses for speed and healing power
 //  STEP 12: building has its own function, and each tower has its own numbers
+//  STEP 13: a function to remove a tower
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -1175,6 +1176,24 @@ class MapScene extends Phaser.Scene {
     tower.cooldown = 0;   // seconds until it can treat again
     this.towers.push(tower);
     return tower;
+  }
+
+  // STEP 13: take a tower off the map. Nothing in the game uses this yet: it is here
+  // for selling. It does not give any care points back, so selling must do that itself.
+  // Gives back true if it worked, or false if the tower is not on the map.
+  removeTower(tower) {
+    if (!this.towers.includes(tower)) return false;
+    if (this.openTower === tower) this.closeTargetMenu();   // its menu can't stay open
+    // Keep every tower except this one. Its square is then free to build on again.
+    this.towers = this.towers.filter(t => t !== tower);
+    // Stop drawing its treatment beam
+    for (const casualty of this.casualties) {
+      if (casualty.beamFrom === tower) casualty.beamTime = 0;
+    }
+    // destroy() takes a picture off the screen for good
+    tower.rangeCircle.destroy();
+    tower.destroy();
+    return true;
   }
 
   // A tower picks someone in range and treats them
