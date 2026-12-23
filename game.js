@@ -12,6 +12,7 @@
 //
 //  STEP 9: maps can have different sizes, plus a bigger 20 x 11 map
 //  STEP 10: each game has its own list of waves, which can be changed during play
+//  STEP 11: map-wide factors: penalties and bonuses for speed and healing power
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -74,6 +75,7 @@ function many(type, count) {
 //   list: who comes, in order
 //   countdown: (optional) seconds to wait before the wave starts.
 //              Leave it out to use SECONDS_BEFORE_WAVE.
+//   factors:   (optional) penalties or bonuses for this wave only (see START_FACTORS)
 const STANDARD_WAVES = [
   { gap: 2.0, list: [...many('minor_cut', 8)] },
   { gap: 1.6, list: [...many('minor_cut', 4), ...many('sprain_or_faint', 2), ...many('walking_wounded', 6)] },
@@ -85,6 +87,15 @@ const STANDARD_WAVES = [
                      ...many('minor_cut', 12), ...many('walking_wounded', 12)] },
 ];
 const SECONDS_BEFORE_WAVE = 5;   // breathing space before each wave
+
+// STEP 11: map-wide factors. The game multiplies by these numbers, so
+// 1 = normal, 0.8 = 20% less (a penalty), 1.2 = 20% more (a bonus).
+// They affect every tower, or every casualty, on the map. Always use numbers above 0.
+const START_FACTORS = {
+  treatmentSpeed: 1,   // how quickly towers treat, one treatment after another
+  healingPower: 1,     // how much each treatment heals
+  walkingSpeed: 1,     // how fast casualties move
+};
 
 // PART B: casualties who come in from the water.
 // On the triathlon, route 0 is the land entrance and route 1 is the water entrance.
@@ -114,10 +125,12 @@ function slower(waves, extraSeconds) {
 // with a new list, and a new copy of each { type, route } entry in the list.
 // (Plain names such as 'minor_cut' are text, which can be shared safely.)
 function copyWave(wave) {
-  return {
+  const copy = {
     ...wave,
     list: wave.list.map(entry => (typeof entry === 'string' ? entry : { ...entry })),
   };
+  if (wave.factors) copy.factors = { ...wave.factors };   // STEP 11
+  return copy;
 }
 
 // Six waves for maps with two entrances. The triathlon and the bigger map share them.
@@ -515,6 +528,9 @@ class MapScene extends Phaser.Scene {
     // so every game starts with the map's original waves.
     this.waves = this.map.waves.map(copyWave);
 
+    // STEP 11: every game starts with its own copy of the factors, all at 1
+    this.factors = { ...START_FACTORS };
+
     // STEP 9: work out the sizes from the grid, so any size of map works
     this.rows = this.grid.length;
     this.cols = this.grid[0].length;
@@ -880,6 +896,36 @@ class MapScene extends Phaser.Scene {
     return true;
   }
 
+  // ---------------------------------------------------------
+  //  STEP 11: map-wide factors
+  //
+  //  There are two ways to use them. Nothing in the game does so yet.
+  //  1. Until further notice, such as a staff motivation bonus:
+  //       this.setFactor('healingPower', 1.2);    // 20% more healing from now on
+  //       this.setFactor('healingPower', 1);      // back to normal
+  //  2. For one wave only, such as fog or a tired team. Put it in the wave:
+  //       this.addWave({ gap: 1.5, list: many('minor_cut', 6),
+  //                      factors: { treatmentSpeed: 0.8, healingPower: 0.9 } });
+  //     It begins with that wave's countdown and ends when the next wave's begins.
+  //  If both are in use they multiply: a 1.2 bonus in a 0.5 wave gives 0.6.
+  // ---------------------------------------------------------
+
+  // Set a factor until it is changed again. Gives back true if it worked, or
+  // false if there is no factor with that name or the number is not above 0.
+  setFactor(name, value) {
+    if (!Object.hasOwn(START_FACTORS, name) || !Number.isFinite(value) || value <= 0) return false;
+    this.factors[name] = value;
+    return true;
+  }
+
+  // The number to multiply by right now: the lasting factor times this wave's factor
+  factor(name) {
+    const wave = this.waves[this.waveNumber - 1];
+    // "?." means "if there are any factors, look inside; if not, don't complain"
+    const forThisWave = wave.factors?.[name] ?? 1;
+    return this.factors[name] * forThisWave;
+  }
+
   // Called every frame: send out the next casualty when it's time
   updateWave(seconds) {
     this.spawnTimer -= seconds;
@@ -957,7 +1003,8 @@ class MapScene extends Phaser.Scene {
     const dx = target.x - casualty.x;
     const dy = target.y - casualty.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    const step = casualty.speed * seconds;   // how far we can walk this frame
+    // How far we can walk this frame (STEP 11: walkingSpeed is normally 1)
+    const step = casualty.speed * this.factor('walkingSpeed') * seconds;
 
     if (distance <= step) {
       // Close enough: jump onto the corner and aim for the next one
@@ -1120,7 +1167,8 @@ class MapScene extends Phaser.Scene {
 
   // A tower picks someone in range and treats them
   updateTower(tower, seconds) {
-    tower.cooldown -= seconds;
+    // STEP 11: treatmentSpeed is normally 1. At 2, the wait passes twice as quickly.
+    tower.cooldown -= seconds * this.factor('treatmentSpeed');
     if (tower.cooldown > 0) return;   // still busy, try again next frame
 
     // Find everyone within range who still needs treatment
@@ -1132,7 +1180,7 @@ class MapScene extends Phaser.Scene {
 
     // STEP 8: the tower's targeting mode decides who is treated
     const patient = choosePatient(tower, inRange);
-    patient.healthNeeded -= tower.info.healPerHit;
+    patient.healthNeeded -= tower.info.healPerHit * this.factor('healingPower');   // STEP 11
     patient.untreatedFor = 0;   // the leak clock starts again
     tower.cooldown = tower.info.secondsPerHit;
 
