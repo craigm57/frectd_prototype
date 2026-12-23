@@ -16,6 +16,7 @@
 //  STEP 12: building has its own function, and each tower has its own numbers
 //  STEP 13: a function to remove a tower
 //  STEP 14: a function to upgrade a tower
+//  STEP 15: Upgrade and Sell buttons in the side panel
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -317,6 +318,9 @@ const BLOCK_COLOURS = {
 //   healPerHit:    how much treatment it gives each time
 //   secondsPerHit: how often it treats someone
 //   canBuildOn:    which map letters it can go on (see the letter key above)
+//   upgrades:      STEP 15: what each upgrade costs, and the tower's new numbers.
+//                  The first one takes it to level 2, the second one to level 3.
+//                  (These come from the "Upgrades and refunds" tab of the design sheet.)
 //
 // Treatment speed depends on how many staff a tower has:
 //   slow   (0.8 s): cycle responder (one person on their own)
@@ -327,39 +331,63 @@ const TOWER_TYPES = {
   tent_simple: {
     name: 'Tent', cost: 50, range: 150, healPerHit: 15, secondsPerHit: 0.5,    // medium
     canBuildOn: ['.'],
+    upgrades: [
+      { cost: 30, healPerHit: 20, range: 160 },
+      { cost: 50, healPerHit: 25, range: 170 },
+    ],
   },
   cycle_responder: {
     name: 'Cycle responder', cost: 25, range: 130, healPerHit: 15, secondsPerHit: 0.8,   // slow
     canBuildOn: ['.', 'R', 'N'],   // the only one that fits on sand
+    upgrades: [
+      { cost: 15, healPerHit: 20, range: 140 },
+      { cost: 25, healPerHit: 25, range: 150 },
+    ],
   },
   // RRV: two staff in a small car, so no stronger than a tent. Its advantage is
   // only where it can go: rough ground as well as grass.
   rrv_car: {
     name: 'RRV', cost: 60, range: 150, healPerHit: 15, secondsPerHit: 0.5,   // medium
     canBuildOn: ['.', 'R'],
+    upgrades: [
+      { cost: 35, healPerHit: 20, range: 160 },
+      { cost: 60, healPerHit: 25, range: 170 },
+    ],
   },
   // Marquee: a large tent with more staff, so fast, but it can't reach far
   tent_marquee: {
     name: 'Marquee', cost: 110, range: 130, healPerHit: 15, secondsPerHit: 0.25,   // fast
     canBuildOn: ['.'],
+    upgrades: [
+      { cost: 65, healPerHit: 20, range: 140 },
+      { cost: 110, healPerHit: 25, range: 150 },
+    ],
   },
   ambulance: {
     name: 'Ambulance', cost: 150, range: 170, healPerHit: 18, secondsPerHit: 0.25,  // fast
     canBuildOn: ['.'],
+    upgrades: [
+      { cost: 90, healPerHit: 24, range: 170 },
+      { cost: 150, healPerHit: 30, range: 170 },
+    ],
   },
 };
 
+// STEP 15: selling a tower gives back this percentage of everything paid for it,
+// upgrades included
+const REFUND_PERCENT = 60;
+
 // STEP 8: targeting modes: who a tower treats first when several people are in range.
 //   name:  shown on the button
-//   hint:  the small words under the name
+//   hint:  a short explanation (not shown at the moment: kept for the tutorial level)
 //   score: gives each casualty a number. The LOWEST number is treated first.
 //          A minus sign flips the order, so the biggest value wins instead.
 const TARGET_MODES = {
   first:      { name: 'First',      hint: 'nearest the ED',        score: (tower, c) => distanceToED(c) },
   last:       { name: 'Last',       hint: 'furthest from the ED',  score: (tower, c) => -distanceToED(c) },
-  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
   weakest:    { name: 'Weakest',    hint: 'needs most treatment',  score: (tower, c) => -c.healthNeeded },
   healthiest: { name: 'Healthiest', hint: 'needs least treatment', score: (tower, c) => c.healthNeeded },
+  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
 };
 const START_TARGET_MODE = 'first';   // what every new tower uses
 
@@ -721,46 +749,71 @@ class MapScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------
-  //  STEP 8: choosing who a placed tower treats first
+  //  STEP 8: the menu for a placed tower: who it treats first,
+  //  and (STEP 15) upgrading and selling it
   // ---------------------------------------------------------
 
-  // Build the targeting menu once. It sits in the same place as the tower menu,
+  // Build this menu once. It sits in the same place as the tower menu,
   // and we show one or the other.
   createTargetMenu(left, top) {
     this.openTower = null;      // the placed tower we are choosing for, if any
+    this.sellPending = false;   // STEP 15: true after the first tap on Sell
     this.targetButtons = [];
-    const width = PANEL_WIDTH - 12, height = 58, gap = 6;
+    this.targetParts = [];      // everything in this menu, so we can show or hide it all
+    const width = PANEL_WIDTH - 12, gap = 6;
+    const middle = left + width / 2;
+
+    // Two helpers, so each button below takes only a line or two
+    const addBox = (x, y, w, h, colour) => {
+      const box = this.add.rectangle(x, y, w, h, colour).setOrigin(0, 0)
+        .setStrokeStyle(2, 0xffffff, 0.8).setDepth(20).setInteractive();
+      this.targetParts.push(box);
+      return box;
+    };
+    const addWords = (x, y, words, size, bold) => {
+      const text = this.add.text(x, y, words, {
+        fontFamily: FONT, fontSize: size + 'px', fontStyle: bold ? 'bold' : 'normal', color: '#ffffff',
+      }).setOrigin(0.5).setDepth(21);
+      this.targetParts.push(text);
+      return text;
+    };
 
     this.targetIcon = this.add.image(left + 28, top + 28, 'tent_simple').setScale(0.8).setDepth(21);
-    this.targetTitle = this.add.text(left + 60, top + 28, '', {
-      fontFamily: FONT, fontSize: '17px', fontStyle: 'bold', color: '#ffffff', wordWrap: { width: width - 62 },
-    }).setOrigin(0, 0.5).setDepth(21);
+    this.targetParts.push(this.targetIcon);
+    this.targetTitle = addWords(left + 60, top + 28, '', 17, true).setOrigin(0, 0.5);
+    addWords(left + 2, top + 70, 'Treat first:', 15, false).setOrigin(0, 0.5).setColor('#cfe3d6');
 
-    let y = top + 62;
-    for (const mode of Object.keys(TARGET_MODES)) {
-      const info = TARGET_MODES[mode];
-      const box = this.add.rectangle(left, y, width, height, 0x000000, 0.5)
-        .setOrigin(0, 0).setDepth(20).setInteractive();
-      const label = this.add.text(left + 12, y + 7, info.name, {
-        fontFamily: FONT, fontSize: '19px', fontStyle: 'bold', color: '#ffffff',
-      }).setDepth(21);
-      const hint = this.add.text(left + 12, y + 31, info.hint, {
-        fontFamily: FONT, fontSize: '16px', color: '#cfe3d6',
-      }).setDepth(21);
+    // The targeting modes, two to a row. If the last one is alone, it fills the row.
+    const modes = Object.keys(TARGET_MODES);
+    const half = (width - gap) / 2;
+    modes.forEach((mode, i) => {
+      const alone = i === modes.length - 1 && i % 2 === 0;
+      const w = alone ? width : half;
+      const x = left + (i % 2) * (half + gap);        // i % 2 is 0 on the left, 1 on the right
+      const y = top + 82 + Math.floor(i / 2) * 47;    // go down a row after every two
+      const box = addBox(x, y, w, 42, 0x0f1512);
+      addWords(x + w / 2, y + 21, TARGET_MODES[mode].name, 16, true);
       box.on('pointerdown', () => {
         this.openTower.targetMode = mode;   // the tower uses this from its next treatment
+        this.sellPending = false;
         this.refreshTargetMenu();
       });
-      this.targetButtons.push({ mode, box, label, hint });
-      y += height + gap;
-    }
+      this.targetButtons.push({ mode, box });
+    });
 
-    this.doneBox = this.add.rectangle(left, y, width, 60, 0x2e7d4f)
-      .setOrigin(0, 0).setStrokeStyle(2, 0xffffff, 0.8).setDepth(20).setInteractive();
-    this.doneLabel = this.add.text(left + width / 2, y + 30, 'Done', {
-      fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff',
-    }).setOrigin(0.5).setDepth(21);
-    this.doneBox.on('pointerdown', () => this.closeTargetMenu());
+    // STEP 15: Upgrade and Sell. refreshTargetMenu() fills in the words.
+    this.upgradeBox = addBox(left, top + 228, width, 88, 0x1565c0);
+    this.upgradeTitle = addWords(middle, top + 246, '', 18, true);
+    this.upgradeDetails = addWords(middle, top + 284, '', 16, false).setAlign('center').setLineSpacing(4);
+    this.upgradeBox.on('pointerdown', () => this.tapUpgrade());
+
+    this.sellBox = addBox(left, top + 323, width, 52, 0x5d2323);
+    this.sellTitle = addWords(middle, top + 349, '', 17, true).setAlign('center');
+    this.sellBox.on('pointerdown', () => this.tapSell());
+
+    const doneBox = addBox(left, top + 382, width, 60, 0x2e7d4f);
+    addWords(middle, top + 412, 'Done', 22, true);
+    doneBox.on('pointerdown', () => this.closeTargetMenu());
 
     this.showTargetMenu(false);
   }
@@ -771,25 +824,20 @@ class MapScene extends Phaser.Scene {
     for (const b of this.menuButtons) {
       for (const thing of [b.box, b.icon, b.label]) thing.setVisible(!show);
     }
-    for (const b of this.targetButtons) {
-      for (const thing of [b.box, b.label, b.hint]) thing.setVisible(show);
-    }
-    for (const thing of [this.targetIcon, this.targetTitle, this.doneBox, this.doneLabel]) {
-      thing.setVisible(show);
-    }
+    for (const thing of this.targetParts) thing.setVisible(show);
   }
 
   // The player tapped a placed tower
   openTargetMenu(tower) {
     this.closeTargetMenu();   // in case another tower was open
     this.openTower = tower;
+    this.sellPending = false;
     this.pendingTile = null;  // forget any half-finished phone tap
     this.previewCircle.setVisible(false);
     this.previewImage.setVisible(false);
     // Light up this tower's range circle
     tower.rangeCircle.setFillStyle(0xffd54f, 0.2).setStrokeStyle(4, 0xffd54f, 1);
     this.targetIcon.setTexture(tower.texture.key);
-    this.targetTitle.setText(tower.info.name);
     this.refreshTargetMenu();
     this.showTargetMenu(true);
   }
@@ -802,11 +850,83 @@ class MapScene extends Phaser.Scene {
     this.showTargetMenu(false);
   }
 
-  // Outline the mode this tower is using in yellow
+  // Bring the menu up to date with the tower it is open for
   refreshTargetMenu() {
+    const tower = this.openTower;
+    this.targetTitle.setText(tower.info.name + '\nLevel ' + tower.level);
+
+    // Outline the mode this tower is using in yellow
     for (const b of this.targetButtons) {
-      const picked = b.mode === this.openTower.targetMode;
+      const picked = b.mode === tower.targetMode;
       b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
+    }
+
+    // STEP 15: what the next upgrade costs, and what it changes
+    const next = this.nextUpgrade(tower);
+    if (next) {
+      // Players see range in squares, to one decimal place
+      const squares = pixels => (pixels / TILE).toFixed(1);
+      const lines = ['Healing ' + tower.info.healPerHit + ' → ' + next.healPerHit];
+      if (next.range !== tower.info.range) {
+        lines.push('Range ' + squares(tower.info.range) + ' → ' + squares(next.range) + ' squares');
+      }
+      this.upgradeTitle.setText('Upgrade: ' + next.cost + ' points');
+      this.upgradeDetails.setText(lines.join('\n'));
+    } else {
+      this.upgradeTitle.setText('Fully upgraded');
+      this.upgradeDetails.setText('');
+    }
+    this.upgradeBox.setFillStyle(next ? 0x1565c0 : 0x2a332e);   // blue, or grey at the top level
+    const greyedOut = next && this.carePoints < next.cost;
+    for (const thing of [this.upgradeBox, this.upgradeTitle, this.upgradeDetails]) {
+      thing.setAlpha(greyedOut ? 0.5 : 1);
+    }
+
+    // STEP 15: after one tap, the Sell button turns bright red and asks for another
+    const refund = this.refundFor(tower);
+    this.sellTitle.setText(this.sellPending
+      ? 'Tap again to sell\nfor ' + refund + ' points'
+      : 'Sell: get ' + refund + ' points');
+    this.sellBox.setFillStyle(this.sellPending ? 0xc62828 : 0x5d2323)
+      .setStrokeStyle(this.sellPending ? 4 : 2, this.sellPending ? 0xffd54f : 0xffffff, 0.9);
+  }
+
+  // STEP 15: the next upgrade for this tower, or undefined if it is at the top level.
+  // Lists count from 0, so a level 1 tower's next upgrade is number 0 in the list.
+  nextUpgrade(tower) {
+    return tower.info.upgrades[tower.level - 1];
+  }
+
+  // STEP 15: care points the player gets for selling this tower, rounded down
+  refundFor(tower) {
+    return Math.floor(tower.pointsPaid * REFUND_PERCENT / 100);
+  }
+
+  // STEP 15: the player tapped Upgrade
+  tapUpgrade() {
+    this.sellPending = false;
+    const next = this.nextUpgrade(this.openTower);
+    if (next) {
+      // Split the upgrade into its cost and the rest (the new numbers)
+      const { cost, ...changes } = next;
+      if (!this.upgradeTower(this.openTower, cost, changes)) {
+        this.showMessage('Not enough care points (this upgrade costs ' + cost + ')');
+      }
+    }
+    this.refreshTargetMenu();
+  }
+
+  // STEP 15: the player tapped Sell. The first tap only asks; the second one sells.
+  tapSell() {
+    if (!this.sellPending) {
+      this.sellPending = true;
+      this.refreshTargetMenu();
+      return;
+    }
+    const refund = this.refundFor(this.openTower);
+    if (this.removeTower(this.openTower)) {   // this closes the menu too
+      this.carePoints += refund;
+      this.updatePanel();
     }
   }
 
@@ -821,6 +941,7 @@ class MapScene extends Phaser.Scene {
     }
     this.waveText.setText(words);
     this.refreshMenu();   // grey out towers you can't afford
+    if (this.openTower) this.refreshTargetMenu();   // STEP 15: and an upgrade you can't afford
   }
 
   // ---------------------------------------------------------
@@ -1180,8 +1301,8 @@ class MapScene extends Phaser.Scene {
     return tower;
   }
 
-  // STEP 13: take a tower off the map. Nothing in the game uses this yet: it is here
-  // for selling. It does not give any care points back, so selling must do that itself.
+  // STEP 13: take a tower off the map. It does not give any care
+  // points back: tapSell() does that.
   // Gives back true if it worked, or false if the tower is not on the map.
   removeTower(tower) {
     if (!this.towers.includes(tower)) return false;
@@ -1198,7 +1319,7 @@ class MapScene extends Phaser.Scene {
     return true;
   }
 
-  // STEP 14: pay to make one tower better. Nothing in the game uses this yet.
+  // STEP 14: pay to make one tower better. The Upgrade button uses this.
   // Give the cost, and the new value of each number you want to change:
   //   this.upgradeTower(tower, 40, { range: 180 });
   //   this.upgradeTower(tower, 60, { healPerHit: 20, secondsPerHit: 0.4 });
