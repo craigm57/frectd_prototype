@@ -11,7 +11,13 @@
 //  STEP 8: targeting modes: tap a placed tower to choose who it treats first
 //
 //  STEP 9: maps can have different sizes, plus a bigger 20 x 11 map
-//  STEP 10: clearer ground: boulders mark the narrow squares, and sand can be rough too
+//  STEP 10: each game has its own list of waves, which can be changed during play
+//  STEP 11: map-wide factors: penalties and bonuses for speed and healing power
+//  STEP 12: building has its own function, and each tower has its own numbers
+//  STEP 13: a function to remove a tower
+//  STEP 14: a function to upgrade a tower
+//  STEP 15: Upgrade and Sell buttons in the side panel
+//  STEP 16: clearer ground: boulders mark the narrow squares, and sand can be rough too
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -52,7 +58,7 @@ const GROUND_NAMES = {
   'B': 'trees or buildings', 'W': 'water', 'S': 'the swim lane',
 };
 
-// STEP 10: every narrow picture has a boulder in each corner. The letters in its
+// STEP 16: every narrow picture has a boulder in each corner. The letters in its
 // name are the sides that are also closed off by rocks: North, East, South, West.
 // For example 'NS' has rocks along the top and the bottom.
 const NARROW_SHAPES = [
@@ -98,6 +104,9 @@ function many(type, count) {
 // STEP 5: the waves. Each wave has:
 //   gap:  seconds between one casualty and the next
 //   list: who comes, in order
+//   countdown: (optional) seconds to wait before the wave starts.
+//              Leave it out to use SECONDS_BEFORE_WAVE.
+//   factors:   (optional) penalties or bonuses for this wave only (see START_FACTORS)
 const STANDARD_WAVES = [
   { gap: 2.0, list: [...many('minor_cut', 8)] },
   { gap: 1.6, list: [...many('minor_cut', 4), ...many('sprain_or_faint', 2), ...many('walking_wounded', 6)] },
@@ -109,6 +118,15 @@ const STANDARD_WAVES = [
                      ...many('minor_cut', 12), ...many('walking_wounded', 12)] },
 ];
 const SECONDS_BEFORE_WAVE = 5;   // breathing space before each wave
+
+// STEP 11: map-wide factors. The game multiplies by these numbers, so
+// 1 = normal, 0.8 = 20% less (a penalty), 1.2 = 20% more (a bonus).
+// They affect every tower, or every casualty, on the map. Always use numbers above 0.
+const START_FACTORS = {
+  treatmentSpeed: 1,   // how quickly towers treat, one treatment after another
+  healingPower: 1,     // how much each treatment heals
+  walkingSpeed: 1,     // how fast casualties move
+};
 
 // PART B: casualties who come in from the water.
 // On the triathlon, route 0 is the land entrance and route 1 is the water entrance.
@@ -130,6 +148,20 @@ function mix(a, b) {
 // The same waves, but with a longer gap between casualties (for shorter routes)
 function slower(waves, extraSeconds) {
   return waves.map(wave => ({ gap: wave.gap + extraSeconds, list: wave.list }));
+}
+
+// STEP 10: make a separate copy of a wave.
+// Writing "const b = a" does not copy a wave: a and b would be two names for the
+// same wave, so changing one would change the other. Here we build a new wave,
+// with a new list, and a new copy of each { type, route } entry in the list.
+// (Plain names such as 'minor_cut' are text, which can be shared safely.)
+function copyWave(wave) {
+  const copy = {
+    ...wave,
+    list: wave.list.map(entry => (typeof entry === 'string' ? entry : { ...entry })),
+  };
+  if (wave.factors) copy.factors = { ...wave.factors };   // STEP 11
+  return copy;
 }
 
 // Six waves for maps with two entrances. The triathlon and the bigger map share them.
@@ -307,6 +339,9 @@ const BLOCK_COLOURS = {
 //   healPerHit:    how much treatment it gives each time
 //   secondsPerHit: how often it treats someone
 //   canBuildOn:    which map letters it can go on (see the letter key above)
+//   upgrades:      STEP 15: what each upgrade costs, and the tower's new numbers.
+//                  The first one takes it to level 2, the second one to level 3.
+//                  (These come from the "Upgrades and refunds" tab of the design sheet.)
 //
 // Treatment speed depends on how many staff a tower has:
 //   slow   (0.8 s): cycle responder (one person on their own)
@@ -317,39 +352,63 @@ const TOWER_TYPES = {
   tent_simple: {
     name: 'Tent', cost: 50, range: 150, healPerHit: 15, secondsPerHit: 0.5,    // medium
     canBuildOn: ['.'],
+    upgrades: [
+      { cost: 30, healPerHit: 20, range: 160 },
+      { cost: 50, healPerHit: 25, range: 170 },
+    ],
   },
   cycle_responder: {
     name: 'Cycle responder', cost: 25, range: 130, healPerHit: 15, secondsPerHit: 0.8,   // slow
     canBuildOn: ['.', 'R', 'r', 'N', 'n'],   // the only one that fits on narrow ground
+    upgrades: [
+      { cost: 15, healPerHit: 20, range: 140 },
+      { cost: 25, healPerHit: 25, range: 150 },
+    ],
   },
   // RRV: two staff in a small car, so no stronger than a tent. Its advantage is
   // only where it can go: rough ground as well as grass.
   rrv_car: {
     name: 'RRV', cost: 60, range: 150, healPerHit: 15, secondsPerHit: 0.5,   // medium
     canBuildOn: ['.', 'R', 'r'],
+    upgrades: [
+      { cost: 35, healPerHit: 20, range: 160 },
+      { cost: 60, healPerHit: 25, range: 170 },
+    ],
   },
   // Marquee: a large tent with more staff, so fast, but it can't reach far
   tent_marquee: {
     name: 'Marquee', cost: 110, range: 130, healPerHit: 15, secondsPerHit: 0.25,   // fast
     canBuildOn: ['.'],
+    upgrades: [
+      { cost: 65, healPerHit: 20, range: 140 },
+      { cost: 110, healPerHit: 25, range: 150 },
+    ],
   },
   ambulance: {
     name: 'Ambulance', cost: 150, range: 170, healPerHit: 18, secondsPerHit: 0.25,  // fast
     canBuildOn: ['.'],
+    upgrades: [
+      { cost: 90, healPerHit: 24, range: 170 },
+      { cost: 150, healPerHit: 30, range: 170 },
+    ],
   },
 };
 
+// STEP 15: selling a tower gives back this percentage of everything paid for it,
+// upgrades included
+const REFUND_PERCENT = 60;
+
 // STEP 8: targeting modes: who a tower treats first when several people are in range.
 //   name:  shown on the button
-//   hint:  the small words under the name
+//   hint:  a short explanation (not shown at the moment: kept for the tutorial level)
 //   score: gives each casualty a number. The LOWEST number is treated first.
 //          A minus sign flips the order, so the biggest value wins instead.
 const TARGET_MODES = {
   first:      { name: 'First',      hint: 'nearest the ED',        score: (tower, c) => distanceToED(c) },
   last:       { name: 'Last',       hint: 'furthest from the ED',  score: (tower, c) => -distanceToED(c) },
-  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
   weakest:    { name: 'Weakest',    hint: 'needs most treatment',  score: (tower, c) => -c.healthNeeded },
   healthiest: { name: 'Healthiest', hint: 'needs least treatment', score: (tower, c) => c.healthNeeded },
+  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
 };
 const START_TARGET_MODE = 'first';   // what every new tower uses
 
@@ -521,7 +580,12 @@ class MapScene extends Phaser.Scene {
     this.mapKey = data.mapKey || 'park';
     this.map = MAPS[this.mapKey];
     this.grid = this.map.grid;
-    this.waves = this.map.waves;
+    // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
+    // so every game starts with the map's original waves.
+    this.waves = this.map.waves.map(copyWave);
+
+    // STEP 11: every game starts with its own copy of the factors, all at 1
+    this.factors = { ...START_FACTORS };
 
     // STEP 9: work out the sizes from the grid, so any size of map works
     this.rows = this.grid.length;
@@ -707,46 +771,71 @@ class MapScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------
-  //  STEP 8: choosing who a placed tower treats first
+  //  STEP 8: the menu for a placed tower: who it treats first,
+  //  and (STEP 15) upgrading and selling it
   // ---------------------------------------------------------
 
-  // Build the targeting menu once. It sits in the same place as the tower menu,
+  // Build this menu once. It sits in the same place as the tower menu,
   // and we show one or the other.
   createTargetMenu(left, top) {
     this.openTower = null;      // the placed tower we are choosing for, if any
+    this.sellPending = false;   // STEP 15: true after the first tap on Sell
     this.targetButtons = [];
-    const width = PANEL_WIDTH - 12, height = 58, gap = 6;
+    this.targetParts = [];      // everything in this menu, so we can show or hide it all
+    const width = PANEL_WIDTH - 12, gap = 6;
+    const middle = left + width / 2;
+
+    // Two helpers, so each button below takes only a line or two
+    const addBox = (x, y, w, h, colour) => {
+      const box = this.add.rectangle(x, y, w, h, colour).setOrigin(0, 0)
+        .setStrokeStyle(2, 0xffffff, 0.8).setDepth(20).setInteractive();
+      this.targetParts.push(box);
+      return box;
+    };
+    const addWords = (x, y, words, size, bold) => {
+      const text = this.add.text(x, y, words, {
+        fontFamily: FONT, fontSize: size + 'px', fontStyle: bold ? 'bold' : 'normal', color: '#ffffff',
+      }).setOrigin(0.5).setDepth(21);
+      this.targetParts.push(text);
+      return text;
+    };
 
     this.targetIcon = this.add.image(left + 28, top + 28, 'tent_simple').setScale(0.8).setDepth(21);
-    this.targetTitle = this.add.text(left + 60, top + 28, '', {
-      fontFamily: FONT, fontSize: '17px', fontStyle: 'bold', color: '#ffffff', wordWrap: { width: width - 62 },
-    }).setOrigin(0, 0.5).setDepth(21);
+    this.targetParts.push(this.targetIcon);
+    this.targetTitle = addWords(left + 60, top + 28, '', 17, true).setOrigin(0, 0.5);
+    addWords(left + 2, top + 70, 'Treat first:', 15, false).setOrigin(0, 0.5).setColor('#cfe3d6');
 
-    let y = top + 62;
-    for (const mode of Object.keys(TARGET_MODES)) {
-      const info = TARGET_MODES[mode];
-      const box = this.add.rectangle(left, y, width, height, 0x000000, 0.5)
-        .setOrigin(0, 0).setDepth(20).setInteractive();
-      const label = this.add.text(left + 12, y + 7, info.name, {
-        fontFamily: FONT, fontSize: '19px', fontStyle: 'bold', color: '#ffffff',
-      }).setDepth(21);
-      const hint = this.add.text(left + 12, y + 31, info.hint, {
-        fontFamily: FONT, fontSize: '16px', color: '#cfe3d6',
-      }).setDepth(21);
+    // The targeting modes, two to a row. If the last one is alone, it fills the row.
+    const modes = Object.keys(TARGET_MODES);
+    const half = (width - gap) / 2;
+    modes.forEach((mode, i) => {
+      const alone = i === modes.length - 1 && i % 2 === 0;
+      const w = alone ? width : half;
+      const x = left + (i % 2) * (half + gap);        // i % 2 is 0 on the left, 1 on the right
+      const y = top + 82 + Math.floor(i / 2) * 47;    // go down a row after every two
+      const box = addBox(x, y, w, 42, 0x0f1512);
+      addWords(x + w / 2, y + 21, TARGET_MODES[mode].name, 16, true);
       box.on('pointerdown', () => {
         this.openTower.targetMode = mode;   // the tower uses this from its next treatment
+        this.sellPending = false;
         this.refreshTargetMenu();
       });
-      this.targetButtons.push({ mode, box, label, hint });
-      y += height + gap;
-    }
+      this.targetButtons.push({ mode, box });
+    });
 
-    this.doneBox = this.add.rectangle(left, y, width, 60, 0x2e7d4f)
-      .setOrigin(0, 0).setStrokeStyle(2, 0xffffff, 0.8).setDepth(20).setInteractive();
-    this.doneLabel = this.add.text(left + width / 2, y + 30, 'Done', {
-      fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff',
-    }).setOrigin(0.5).setDepth(21);
-    this.doneBox.on('pointerdown', () => this.closeTargetMenu());
+    // STEP 15: Upgrade and Sell. refreshTargetMenu() fills in the words.
+    this.upgradeBox = addBox(left, top + 228, width, 88, 0x1565c0);
+    this.upgradeTitle = addWords(middle, top + 246, '', 18, true);
+    this.upgradeDetails = addWords(middle, top + 284, '', 16, false).setAlign('center').setLineSpacing(4);
+    this.upgradeBox.on('pointerdown', () => this.tapUpgrade());
+
+    this.sellBox = addBox(left, top + 323, width, 52, 0x5d2323);
+    this.sellTitle = addWords(middle, top + 349, '', 17, true).setAlign('center');
+    this.sellBox.on('pointerdown', () => this.tapSell());
+
+    const doneBox = addBox(left, top + 382, width, 60, 0x2e7d4f);
+    addWords(middle, top + 412, 'Done', 22, true);
+    doneBox.on('pointerdown', () => this.closeTargetMenu());
 
     this.showTargetMenu(false);
   }
@@ -757,25 +846,20 @@ class MapScene extends Phaser.Scene {
     for (const b of this.menuButtons) {
       for (const thing of [b.box, b.icon, b.label]) thing.setVisible(!show);
     }
-    for (const b of this.targetButtons) {
-      for (const thing of [b.box, b.label, b.hint]) thing.setVisible(show);
-    }
-    for (const thing of [this.targetIcon, this.targetTitle, this.doneBox, this.doneLabel]) {
-      thing.setVisible(show);
-    }
+    for (const thing of this.targetParts) thing.setVisible(show);
   }
 
   // The player tapped a placed tower
   openTargetMenu(tower) {
     this.closeTargetMenu();   // in case another tower was open
     this.openTower = tower;
+    this.sellPending = false;
     this.pendingTile = null;  // forget any half-finished phone tap
     this.previewCircle.setVisible(false);
     this.previewImage.setVisible(false);
     // Light up this tower's range circle
     tower.rangeCircle.setFillStyle(0xffd54f, 0.2).setStrokeStyle(4, 0xffd54f, 1);
     this.targetIcon.setTexture(tower.texture.key);
-    this.targetTitle.setText(tower.info.name);
     this.refreshTargetMenu();
     this.showTargetMenu(true);
   }
@@ -788,11 +872,83 @@ class MapScene extends Phaser.Scene {
     this.showTargetMenu(false);
   }
 
-  // Outline the mode this tower is using in yellow
+  // Bring the menu up to date with the tower it is open for
   refreshTargetMenu() {
+    const tower = this.openTower;
+    this.targetTitle.setText(tower.info.name + '\nLevel ' + tower.level);
+
+    // Outline the mode this tower is using in yellow
     for (const b of this.targetButtons) {
-      const picked = b.mode === this.openTower.targetMode;
+      const picked = b.mode === tower.targetMode;
       b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
+    }
+
+    // STEP 15: what the next upgrade costs, and what it changes
+    const next = this.nextUpgrade(tower);
+    if (next) {
+      // Players see range in squares, to one decimal place
+      const squares = pixels => (pixels / TILE).toFixed(1);
+      const lines = ['Healing ' + tower.info.healPerHit + ' → ' + next.healPerHit];
+      if (next.range !== tower.info.range) {
+        lines.push('Range ' + squares(tower.info.range) + ' → ' + squares(next.range) + ' squares');
+      }
+      this.upgradeTitle.setText('Upgrade: ' + next.cost + ' points');
+      this.upgradeDetails.setText(lines.join('\n'));
+    } else {
+      this.upgradeTitle.setText('Fully upgraded');
+      this.upgradeDetails.setText('');
+    }
+    this.upgradeBox.setFillStyle(next ? 0x1565c0 : 0x2a332e);   // blue, or grey at the top level
+    const greyedOut = next && this.carePoints < next.cost;
+    for (const thing of [this.upgradeBox, this.upgradeTitle, this.upgradeDetails]) {
+      thing.setAlpha(greyedOut ? 0.5 : 1);
+    }
+
+    // STEP 15: after one tap, the Sell button turns bright red and asks for another
+    const refund = this.refundFor(tower);
+    this.sellTitle.setText(this.sellPending
+      ? 'Tap again to sell\nfor ' + refund + ' points'
+      : 'Sell: get ' + refund + ' points');
+    this.sellBox.setFillStyle(this.sellPending ? 0xc62828 : 0x5d2323)
+      .setStrokeStyle(this.sellPending ? 4 : 2, this.sellPending ? 0xffd54f : 0xffffff, 0.9);
+  }
+
+  // STEP 15: the next upgrade for this tower, or undefined if it is at the top level.
+  // Lists count from 0, so a level 1 tower's next upgrade is number 0 in the list.
+  nextUpgrade(tower) {
+    return tower.info.upgrades[tower.level - 1];
+  }
+
+  // STEP 15: care points the player gets for selling this tower, rounded down
+  refundFor(tower) {
+    return Math.floor(tower.pointsPaid * REFUND_PERCENT / 100);
+  }
+
+  // STEP 15: the player tapped Upgrade
+  tapUpgrade() {
+    this.sellPending = false;
+    const next = this.nextUpgrade(this.openTower);
+    if (next) {
+      // Split the upgrade into its cost and the rest (the new numbers)
+      const { cost, ...changes } = next;
+      if (!this.upgradeTower(this.openTower, cost, changes)) {
+        this.showMessage('Not enough care points (this upgrade costs ' + cost + ')');
+      }
+    }
+    this.refreshTargetMenu();
+  }
+
+  // STEP 15: the player tapped Sell. The first tap only asks; the second one sells.
+  tapSell() {
+    if (!this.sellPending) {
+      this.sellPending = true;
+      this.refreshTargetMenu();
+      return;
+    }
+    const refund = this.refundFor(this.openTower);
+    if (this.removeTower(this.openTower)) {   // this closes the menu too
+      this.carePoints += refund;
+      this.updatePanel();
     }
   }
 
@@ -807,6 +963,7 @@ class MapScene extends Phaser.Scene {
     }
     this.waveText.setText(words);
     this.refreshMenu();   // grey out towers you can't afford
+    if (this.openTower) this.refreshTargetMenu();   // STEP 15: and an upgrade you can't afford
   }
 
   // ---------------------------------------------------------
@@ -819,7 +976,8 @@ class MapScene extends Phaser.Scene {
     const wave = this.waves[this.waveNumber - 1];
     this.spawnQueue = [...wave.list];   // a copy of who is still to come
     this.spawnGap = wave.gap;
-    this.spawnTimer = SECONDS_BEFORE_WAVE;   // countdown before the first one
+    // Countdown before the first one ("??" means "or, if that is missing, use...")
+    this.spawnTimer = wave.countdown ?? SECONDS_BEFORE_WAVE;
     this.waveStarted = false;
 
     // PART B: on a map with two entrances, warn which way this wave is coming
@@ -831,6 +989,87 @@ class MapScene extends Phaser.Scene {
       this.waveFrom = used.join(' and ');
       this.showMessage('Next wave: from ' + this.waveFrom, true, 4000);
     }
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 10: changing the waves during play
+  //
+  //  Nothing in the game uses these three functions yet. They are here for later
+  //  ideas, such as Major Incident mode.
+  //
+  //  "number" is the wave number the player sees, so the first wave is 1.
+  //  Only waves after the current one can be changed. A wave becomes the current
+  //  one as soon as its countdown starts.
+  //  Each function gives back true if it worked, or false if it could not be done.
+  // ---------------------------------------------------------
+
+  // Is this the number of a wave that is still to come?
+  isUpcomingWave(number) {
+    return Number.isInteger(number) && number > this.waveNumber && number <= this.waves.length;
+  }
+
+  // Add an extra wave. It goes right after the current wave unless you give a number.
+  // Later waves move back by one. Examples:
+  //   this.addWave({ gap: 1.5, list: many('minor_cut', 6) });      // comes next
+  //   this.addWave({ gap: 1.5, list: swim('minor_cut', 6) }, 5);   // becomes wave 5
+  addWave(wave, number = this.waveNumber + 1) {
+    // The new wave can also go at the very end, one place after the last wave
+    const goodPlace = this.isUpcomingWave(number) || number === this.waves.length + 1;
+    if (this.gameOver || !goodPlace || wave.list.length === 0) return false;
+    // splice(where, how many to take out, what to put in). Lists count from 0,
+    // so wave 5 is at place 4.
+    this.waves.splice(number - 1, 0, copyWave(wave));
+    return true;
+  }
+
+  // Change a wave that is still to come. Give only the parts you want to change:
+  //   this.changeWave(4, { gap: 0.8 });          // casualties come closer together
+  //   this.changeWave(4, { countdown: 15 });     // delay: a longer wait before it starts
+  //   this.changeWave(4, { list: [...this.waves[3].list, 'stretcher_case'] });   // one more casualty
+  changeWave(number, changes) {
+    if (this.gameOver || !this.isUpcomingWave(number)) return false;
+    // Start with the old wave, then put the changes on top
+    const changed = copyWave({ ...this.waves[number - 1], ...changes });
+    if (changed.list.length === 0) return false;   // to get rid of a wave, use removeWave()
+    this.waves[number - 1] = changed;
+    return true;
+  }
+
+  // Take out a wave that is still to come. Later waves move forward by one.
+  removeWave(number) {
+    if (this.gameOver || !this.isUpcomingWave(number)) return false;
+    this.waves.splice(number - 1, 1);
+    return true;
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 11: map-wide factors
+  //
+  //  There are two ways to use them. Nothing in the game does so yet.
+  //  1. Until further notice, such as a staff motivation bonus:
+  //       this.setFactor('healingPower', 1.2);    // 20% more healing from now on
+  //       this.setFactor('healingPower', 1);      // back to normal
+  //  2. For one wave only, such as fog or a tired team. Put it in the wave:
+  //       this.addWave({ gap: 1.5, list: many('minor_cut', 6),
+  //                      factors: { treatmentSpeed: 0.8, healingPower: 0.9 } });
+  //     It begins with that wave's countdown and ends when the next wave's begins.
+  //  If both are in use they multiply: a 1.2 bonus in a 0.5 wave gives 0.6.
+  // ---------------------------------------------------------
+
+  // Set a factor until it is changed again. Gives back true if it worked, or
+  // false if there is no factor with that name or the number is not above 0.
+  setFactor(name, value) {
+    if (!Object.hasOwn(START_FACTORS, name) || !Number.isFinite(value) || value <= 0) return false;
+    this.factors[name] = value;
+    return true;
+  }
+
+  // The number to multiply by right now: the lasting factor times this wave's factor
+  factor(name) {
+    const wave = this.waves[this.waveNumber - 1];
+    // "?." means "if there are any factors, look inside; if not, don't complain"
+    const forThisWave = wave.factors?.[name] ?? 1;
+    return this.factors[name] * forThisWave;
   }
 
   // Called every frame: send out the next casualty when it's time
@@ -881,7 +1120,7 @@ class MapScene extends Phaser.Scene {
   // or { type, route } for someone from the water (see swim()).
   spawnCasualty(entry) {
     const type = typeof entry === 'string' ? entry : entry.type;
-    const routeIndex = typeof entry === 'string' ? 0 : entry.route;
+    const routeIndex = typeof entry === 'string' ? 0 : (entry.route || 0);   // no route means route 0
     const info = CASUALTY_TYPES[type];
     const route = this.map.routes[routeIndex];
     const start = tileCentre(route[0]);
@@ -910,7 +1149,8 @@ class MapScene extends Phaser.Scene {
     const dx = target.x - casualty.x;
     const dy = target.y - casualty.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    const step = casualty.speed * seconds;   // how far we can walk this frame
+    // How far we can walk this frame (STEP 11: walkingSpeed is normally 1)
+    const step = casualty.speed * this.factor('walkingSpeed') * seconds;
 
     if (distance <= step) {
       // Close enough: jump onto the corner and aim for the next one
@@ -1047,23 +1287,8 @@ class MapScene extends Phaser.Scene {
       return;
     }
 
-    // All good: pay, and build it
-    const info = TOWER_TYPES[this.selectedTower];
-    this.carePoints -= info.cost;
-    this.updatePanel();
-
-    const pos = tileCentre([col, row]);
-    // A faint circle showing how far this tower reaches
-    const rangeCircle = this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
-      .setStrokeStyle(2, 0xffffff, 0.35);
-    const tower = this.add.image(pos.x, pos.y, this.selectedTower);
-    tower.info = info;   // remember its range, treatment and speed
-    tower.rangeCircle = rangeCircle;
-    tower.targetMode = START_TARGET_MODE;   // STEP 8: who it treats first
-    tower.col = col;
-    tower.row = row;
-    tower.cooldown = 0;   // seconds until it can treat again
-    this.towers.push(tower);
+    // All good: build it
+    this.buildTower(this.selectedTower, col, row);
 
     // Hide the preview now the tower is built, so only its white range circle shows.
     // (With a mouse, the preview comes back as soon as you move.)
@@ -1071,9 +1296,79 @@ class MapScene extends Phaser.Scene {
     this.previewImage.setVisible(false);
   }
 
+  // STEP 12: pay for a tower and put it on the map. Gives back the new tower.
+  // It does not check whether the tower is allowed there: whyNotBuild() does that first.
+  buildTower(type, col, row) {
+    // "{ ...a }" makes a copy. Each tower gets its own copy of the numbers, so
+    // changing one tower later (an upgrade) won't change the others of its type.
+    const info = { ...TOWER_TYPES[type] };
+    this.carePoints -= info.cost;
+    this.updatePanel();
+
+    const pos = tileCentre([col, row]);
+    // A faint circle showing how far this tower reaches
+    const rangeCircle = this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
+      .setStrokeStyle(2, 0xffffff, 0.35);
+    const tower = this.add.image(pos.x, pos.y, type);
+    tower.towerType = type;       // which kind it is, such as 'tent_simple'
+    tower.info = info;            // its own range, treatment and speed
+    tower.pointsPaid = info.cost; // care points spent on it so far (for a refund later)
+    tower.level = 1;              // STEP 14: goes up by 1 with each upgrade
+    tower.rangeCircle = rangeCircle;
+    tower.targetMode = START_TARGET_MODE;   // STEP 8: who it treats first
+    tower.col = col;
+    tower.row = row;
+    tower.cooldown = 0;   // seconds until it can treat again
+    this.towers.push(tower);
+    return tower;
+  }
+
+  // STEP 13: take a tower off the map. It does not give any care
+  // points back: tapSell() does that.
+  // Gives back true if it worked, or false if the tower is not on the map.
+  removeTower(tower) {
+    if (!this.towers.includes(tower)) return false;
+    if (this.openTower === tower) this.closeTargetMenu();   // its menu can't stay open
+    // Keep every tower except this one. Its square is then free to build on again.
+    this.towers = this.towers.filter(t => t !== tower);
+    // Stop drawing its treatment beam
+    for (const casualty of this.casualties) {
+      if (casualty.beamFrom === tower) casualty.beamTime = 0;
+    }
+    // destroy() takes a picture off the screen for good
+    tower.rangeCircle.destroy();
+    tower.destroy();
+    return true;
+  }
+
+  // STEP 14: pay to make one tower better. The Upgrade button uses this.
+  // Give the cost, and the new value of each number you want to change:
+  //   this.upgradeTower(tower, 40, { range: 180 });
+  //   this.upgradeTower(tower, 60, { healPerHit: 20, secondsPerHit: 0.4 });
+  // Gives back true if it worked, or false (and changes nothing) if the tower is not
+  // on the map, there are not enough care points, or a number is not a sensible one.
+  upgradeTower(tower, cost, changes) {
+    if (!this.towers.includes(tower)) return false;
+    if (!Number.isFinite(cost) || cost < 0 || this.carePoints < cost) return false;
+    const canChange = ['range', 'healPerHit', 'secondsPerHit'];
+    const names = Object.keys(changes);
+    const allGood = names.every(name =>
+      canChange.includes(name) && Number.isFinite(changes[name]) && changes[name] > 0);
+    if (names.length === 0 || !allGood) return false;
+
+    this.carePoints -= cost;
+    tower.pointsPaid += cost;
+    tower.level++;
+    Object.assign(tower.info, changes);             // copy the new numbers over the old ones
+    tower.rangeCircle.setRadius(tower.info.range);  // the circle must match the new range
+    this.updatePanel();
+    return true;
+  }
+
   // A tower picks someone in range and treats them
   updateTower(tower, seconds) {
-    tower.cooldown -= seconds;
+    // STEP 11: treatmentSpeed is normally 1. At 2, the wait passes twice as quickly.
+    tower.cooldown -= seconds * this.factor('treatmentSpeed');
     if (tower.cooldown > 0) return;   // still busy, try again next frame
 
     // Find everyone within range who still needs treatment
@@ -1085,7 +1380,7 @@ class MapScene extends Phaser.Scene {
 
     // STEP 8: the tower's targeting mode decides who is treated
     const patient = choosePatient(tower, inRange);
-    patient.healthNeeded -= tower.info.healPerHit;
+    patient.healthNeeded -= tower.info.healPerHit * this.factor('healingPower');   // STEP 11
     patient.untreatedFor = 0;   // the leak clock starts again
     tower.cooldown = tower.info.secondsPerHit;
 
