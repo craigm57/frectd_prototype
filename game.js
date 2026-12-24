@@ -18,6 +18,7 @@
 //  STEP 14: a function to upgrade a tower
 //  STEP 15: Upgrade and Sell buttons in the side panel
 //  STEP 16: clearer ground: boulders mark the narrow squares, and sand can be rough too
+//  STEP 17: an on/off switch for selling and upgrading
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -25,6 +26,11 @@
 //  Phaser then shrinks the picture to fit the screen, so speeds and ranges
 //  mean the same number of tiles on every map.
 // =============================================================
+
+// STEP 17: the switch for selling and upgrading towers. It is off in the normal game.
+// The test copy (test/index.html) sets window.TEST_COPY, which turns it on there.
+// To turn it on everywhere, change this line to: const SELLING_AND_UPGRADES_ON = true;
+const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -400,15 +406,15 @@ const REFUND_PERCENT = 60;
 
 // STEP 8: targeting modes: who a tower treats first when several people are in range.
 //   name:  shown on the button
-//   hint:  a short explanation (not shown at the moment: kept for the tutorial level)
+//   hint:  a short explanation (shown when there is room: see createTargetMenu)
 //   score: gives each casualty a number. The LOWEST number is treated first.
 //          A minus sign flips the order, so the biggest value wins instead.
 const TARGET_MODES = {
   first:      { name: 'First',      hint: 'nearest the ED',        score: (tower, c) => distanceToED(c) },
   last:       { name: 'Last',       hint: 'furthest from the ED',  score: (tower, c) => -distanceToED(c) },
+  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
   weakest:    { name: 'Weakest',    hint: 'needs most treatment',  score: (tower, c) => -c.healthNeeded },
   healthiest: { name: 'Healthiest', hint: 'needs least treatment', score: (tower, c) => c.healthNeeded },
-  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
 };
 const START_TARGET_MODE = 'first';   // what every new tower uses
 
@@ -772,7 +778,7 @@ class MapScene extends Phaser.Scene {
 
   // ---------------------------------------------------------
   //  STEP 8: the menu for a placed tower: who it treats first,
-  //  and (STEP 15) upgrading and selling it
+  //  and (STEP 15) upgrading and selling it, if that is switched on
   // ---------------------------------------------------------
 
   // Build this menu once. It sits in the same place as the tower menu,
@@ -803,35 +809,54 @@ class MapScene extends Phaser.Scene {
     this.targetIcon = this.add.image(left + 28, top + 28, 'tent_simple').setScale(0.8).setDepth(21);
     this.targetParts.push(this.targetIcon);
     this.targetTitle = addWords(left + 60, top + 28, '', 17, true).setOrigin(0, 0.5);
-    addWords(left + 2, top + 70, 'Treat first:', 15, false).setOrigin(0, 0.5).setColor('#cfe3d6');
 
-    // The targeting modes, two to a row. If the last one is alone, it fills the row.
-    const modes = Object.keys(TARGET_MODES);
-    const half = (width - gap) / 2;
-    modes.forEach((mode, i) => {
-      const alone = i === modes.length - 1 && i % 2 === 0;
-      const w = alone ? width : half;
-      const x = left + (i % 2) * (half + gap);        // i % 2 is 0 on the left, 1 on the right
-      const y = top + 82 + Math.floor(i / 2) * 47;    // go down a row after every two
-      const box = addBox(x, y, w, 42, 0x0f1512);
-      addWords(x + w / 2, y + 21, TARGET_MODES[mode].name, 16, true);
+    // Adds one targeting mode's button: a tap makes the open tower use that mode
+    const addMode = (mode, x, y, w, h, colour) => {
+      const box = addBox(x, y, w, h, colour);
       box.on('pointerdown', () => {
         this.openTower.targetMode = mode;   // the tower uses this from its next treatment
         this.sellPending = false;
         this.refreshTargetMenu();
       });
       this.targetButtons.push({ mode, box });
-    });
+      return box;
+    };
+    const modes = Object.keys(TARGET_MODES);
 
-    // STEP 15: Upgrade and Sell. refreshTargetMenu() fills in the words.
-    this.upgradeBox = addBox(left, top + 228, width, 88, 0x1565c0);
-    this.upgradeTitle = addWords(middle, top + 246, '', 18, true);
-    this.upgradeDetails = addWords(middle, top + 284, '', 16, false).setAlign('center').setLineSpacing(4);
-    this.upgradeBox.on('pointerdown', () => this.tapUpgrade());
+    // STEP 17: with selling and upgrading off there is room for one mode per row, with its hint
+    if (!SELLING_AND_UPGRADES_ON) {
+      this.targetTitle.setWordWrapWidth(width - 62);
+      modes.forEach((mode, i) => {
+        const y = top + 62 + i * 64;
+        addMode(mode, left, y, width, 58, 0x000000).setFillStyle(0x000000, 0.5);
+        addWords(left + 12, y + 7, TARGET_MODES[mode].name, 19, true).setOrigin(0, 0);
+        addWords(left + 12, y + 31, TARGET_MODES[mode].hint, 16, false).setOrigin(0, 0).setColor('#cfe3d6');
+      });
+    } else {
+      addWords(left + 2, top + 70, 'Treat first:', 15, false).setOrigin(0, 0.5).setColor('#cfe3d6');
 
-    this.sellBox = addBox(left, top + 323, width, 52, 0x5d2323);
-    this.sellTitle = addWords(middle, top + 349, '', 17, true).setAlign('center');
-    this.sellBox.on('pointerdown', () => this.tapSell());
+      // The targeting modes, two to a row. If the last one is alone, it fills the row.
+      const half = (width - gap) / 2;
+      const inPairs = ['first', 'last', 'weakest', 'healthiest', 'closest'];
+      inPairs.forEach((mode, i) => {
+        const alone = i === inPairs.length - 1 && i % 2 === 0;
+        const w = alone ? width : half;
+        const x = left + (i % 2) * (half + gap);        // i % 2 is 0 on the left, 1 on the right
+        const y = top + 82 + Math.floor(i / 2) * 47;    // go down a row after every two
+        addMode(mode, x, y, w, 42, 0x0f1512);
+        addWords(x + w / 2, y + 21, TARGET_MODES[mode].name, 16, true);
+      });
+
+      // STEP 15: Upgrade and Sell. refreshTargetMenu() fills in the words.
+      this.upgradeBox = addBox(left, top + 228, width, 88, 0x1565c0);
+      this.upgradeTitle = addWords(middle, top + 246, '', 18, true);
+      this.upgradeDetails = addWords(middle, top + 284, '', 16, false).setAlign('center').setLineSpacing(4);
+      this.upgradeBox.on('pointerdown', () => this.tapUpgrade());
+
+      this.sellBox = addBox(left, top + 323, width, 52, 0x5d2323);
+      this.sellTitle = addWords(middle, top + 349, '', 17, true).setAlign('center');
+      this.sellBox.on('pointerdown', () => this.tapSell());
+    }
 
     const doneBox = addBox(left, top + 382, width, 60, 0x2e7d4f);
     addWords(middle, top + 412, 'Done', 22, true);
@@ -875,13 +900,15 @@ class MapScene extends Phaser.Scene {
   // Bring the menu up to date with the tower it is open for
   refreshTargetMenu() {
     const tower = this.openTower;
-    this.targetTitle.setText(tower.info.name + '\nLevel ' + tower.level);
+    this.targetTitle.setText(tower.info.name + (SELLING_AND_UPGRADES_ON ? '\nLevel ' + tower.level : ''));
 
     // Outline the mode this tower is using in yellow
     for (const b of this.targetButtons) {
       const picked = b.mode === tower.targetMode;
       b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
     }
+
+    if (!SELLING_AND_UPGRADES_ON) return;   // STEP 17: the rest is about upgrading and selling
 
     // STEP 15: what the next upgrade costs, and what it changes
     const next = this.nextUpgrade(tower);
