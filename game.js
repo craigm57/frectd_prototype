@@ -17,6 +17,7 @@
 //  STEP 13: a function to remove a tower
 //  STEP 14: a function to upgrade a tower
 //  STEP 15: Upgrade and Sell buttons in the side panel
+//  STEP 16: clearer ground: boulders mark the narrow squares, and sand can be rough too
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -34,24 +35,50 @@ const MENU_HEIGHT = 576;
 //  Map letters. Each letter is one tile:
 //   .  open grass      (all towers can go here)
 //   P  path            (casualties walk along this)
-//   R  rough ground    (only the cycle responder and RRV can build here)
-//   N  narrow sand     (narrow access: only the cycle responder fits)
+//   R  rough earth     (only the cycle responder and RRV can build here)
+//   r  rough sand      (the same rule as R, but sand-coloured)
+//   N  narrow earth    (boulders in the way: only the cycle responder fits)
+//   n  narrow sand     (the same rule as N, but sand-coloured)
 //   H  hospital        (the hospital picture covers these squares)
 //   B  blocked         (trees, stalls, buildings: no towers)
 //   W  deep water      (no towers)            - used in Part B
 //   S  swim lane       (a path in the water)  - used in Part B
 // -------------------------------------------------------------
 
-// Which Kenney picture goes under each letter
+// Which picture goes under each letter.
+// N and n are not here: narrowPicture() chooses theirs from the squares around them.
 const TILE_IMAGES = {
-  '.': 'grass', 'P': 'path', 'R': 'dirt', 'N': 'sand',
+  '.': 'grass', 'P': 'path', 'R': 'rough_earth', 'r': 'rough_sand',
   'H': 'grass', 'B': 'grass', 'W': 'grass', 'S': 'path',
 };
 // Words for the "can't build here" message
 const GROUND_NAMES = {
-  '.': 'grass', 'P': 'the path', 'R': 'rough ground', 'N': 'sand', 'H': 'the hospital',
+  '.': 'grass', 'P': 'the path', 'R': 'rough ground', 'r': 'rough ground',
+  'N': 'narrow ground', 'n': 'narrow ground', 'H': 'the hospital',
   'B': 'trees or buildings', 'W': 'water', 'S': 'the swim lane',
 };
+
+// STEP 16: every narrow picture has a boulder in each corner. The letters in its
+// name are the sides that are also closed off by rocks: North, East, South, West.
+// For example 'NS' has rocks along the top and the bottom.
+const NARROW_SHAPES = [
+  'corners', 'N', 'E', 'S', 'W', 'NS', 'EW', 'NE', 'ES', 'SW', 'NW', 'NES', 'ESW', 'NSW', 'NEW',
+];
+
+// Choose the picture for the narrow square at this column and row.
+// A side is open if it touches the path, the swim lane or another narrow square.
+function narrowPicture(grid, col, row) {
+  const isOpen = (c, r) => grid[r] !== undefined && grid[r][c] !== undefined && 'PSNn'.includes(grid[r][c]);
+  let closed = '';
+  if (!isOpen(col, row - 1)) closed += 'N';
+  if (!isOpen(col + 1, row)) closed += 'E';
+  if (!isOpen(col, row + 1)) closed += 'S';
+  if (!isOpen(col - 1, row)) closed += 'W';
+  // Nothing closed, or everything closed (a square on its own): just the corner boulders
+  if (closed === '' || closed === 'NESW') closed = 'corners';
+  const colour = grid[row][col] === 'n' ? 'sand' : 'earth';
+  return 'narrow_' + colour + '_' + closed;
+}
 
 // STEP 5: the kinds of casualty (the picture has the same name as the type).
 //   speed:        pixels per second
@@ -165,7 +192,6 @@ const TWO_ENTRANCE_WAVES = [
 //             The first corner is just off the left edge.
 //   entrances: names for the routes, if there is more than one
 //   hospital: which picture, and the column and row of its top-left corner
-//   rocks:    [column, row, picture] rocks drawn on rough ground
 //   blocks:   big blocked things drawn as coloured boxes: [column, row, width, height, kind]
 //             Any other B square gets a tree.
 //   waves:    the waves for this map
@@ -187,7 +213,6 @@ const MAPS = {
     ],
     routes: [[[-1, 4], [3, 4], [3, 1], [7, 1], [7, 7], [10, 7], [10, 4], [13, 4]]],
     hospital: { image: 'hospital_long', col: 13, row: 3 },
-    rocks: [[4, 2, 'rock1'], [6, 3, 'rock2']],
     blocks: [],
     waves: STANDARD_WAVES,
   },
@@ -207,7 +232,6 @@ const MAPS = {
     ],
     routes: [[[-1, 1], [11, 1], [11, 4], [2, 4], [2, 7], [14, 7]]],
     hospital: { image: 'hospital_tall', col: 14, row: 6 },
-    rocks: [],
     blocks: [
       [13, 1, 3, 3, 'stage'],    // main stage
       [5, 2, 2, 1, 'stall'],     // food stall
@@ -231,7 +255,6 @@ const MAPS = {
     ],
     routes: [[[-1, 1], [8, 1], [8, 7], [14, 7]]],
     hospital: { image: 'hospital_tall', col: 14, row: 6 },
-    rocks: [],
     blocks: [
       [11, 0, 3, 2, 'building'],
       [6, 2, 2, 2, 'building'],   // the building by the first corner
@@ -248,8 +271,8 @@ const MAPS = {
     grid: [
       'WWWWWWBB....BBBB',
       'SSSSSPPPP.BBBBBB',
-      'NNNNNN..P.BB....',
-      'NNNNNN..P.....HH',
+      'nnnnnn..P.BB....',
+      'rrrrrr..P.....HH',
       '....B...PPPPPPHH',
       '........PRRR..HH',
       'PPPPPPPPPRRR....',
@@ -262,7 +285,6 @@ const MAPS = {
     ],
     entrances: ['LAND', 'WATER'],
     hospital: { image: 'hospital_tall', col: 14, row: 3 },
-    rocks: [],
     blocks: [
       [10, 1, 2, 2, 'stall'],
     ],
@@ -281,9 +303,9 @@ const MAPS = {
       'RRPPPPP.BB.NNN..P.BB',
       'RRP...B...PPPPPPP...',
       'RRP.......P.........',
-      'R.P..BB...P.RR....HH',
+      'R.P..BB...P.rr....HH',
       'RRPPPPPPPPPPPPPPPPHH',
-      'RR....NNN...RR....HH',
+      'RR....nnn...rr....HH',
     ],
     routes: [
       [[-1, 1], [6, 1], [6, 5], [2, 5], [2, 9], [18, 9]],               // route 0: from the left
@@ -292,7 +314,6 @@ const MAPS = {
     entrances: ['LEFT', 'TOP'],
     messageCol: 5,   // keep messages away from the top entrance
     hospital: { image: 'hospital_tall', col: 18, row: 8 },
-    rocks: [[1, 7, 'rock1'], [0, 10, 'rock2']],
     blocks: [
       [15, 0, 5, 3, 'stage'],
       [0, 2, 2, 2, 'stall'],
@@ -338,7 +359,7 @@ const TOWER_TYPES = {
   },
   cycle_responder: {
     name: 'Cycle responder', cost: 25, range: 130, healPerHit: 15, secondsPerHit: 0.8,   // slow
-    canBuildOn: ['.', 'R', 'N'],   // the only one that fits on sand
+    canBuildOn: ['.', 'R', 'r', 'N', 'n'],   // the only one that fits on narrow ground
     upgrades: [
       { cost: 15, healPerHit: 20, range: 140 },
       { cost: 25, healPerHit: 25, range: 150 },
@@ -348,7 +369,7 @@ const TOWER_TYPES = {
   // only where it can go: rough ground as well as grass.
   rrv_car: {
     name: 'RRV', cost: 60, range: 150, healPerHit: 15, secondsPerHit: 0.5,   // medium
-    canBuildOn: ['.', 'R'],
+    canBuildOn: ['.', 'R', 'r'],
     upgrades: [
       { cost: 35, healPerHit: 20, range: 160 },
       { cost: 60, healPerHit: 25, range: 170 },
@@ -497,10 +518,14 @@ function makeFullScreenButton(scene, x, y, width, height, depth, withWords) {
 function loadPictures(scene) {
   scene.load.image('grass', 'assets/towerDefense_tile119.png');
   scene.load.image('path',  'assets/towerDefense_tile257.png');
-  scene.load.image('dirt',  'assets/towerDefense_tile158.png');
-  scene.load.image('sand',  'assets/towerDefense_tile188.png');
-  scene.load.image('rock1', 'assets/towerDefense_tile136.png');
-  scene.load.image('rock2', 'assets/towerDefense_tile137.png');
+  scene.load.image('rough_earth', 'assets/towerDefense_tile158.png');
+  scene.load.image('rough_sand',  'assets/rough_sand.png');
+  for (const shape of NARROW_SHAPES) {
+    for (const colour of ['earth', 'sand']) {
+      const picture = 'narrow_' + colour + '_' + shape;
+      scene.load.image(picture, 'assets/' + picture + '.png');
+    }
+  }
   scene.load.image('tree',  'assets/towerDefense_tile134.png');
   scene.load.image('hospital_long', 'assets/hospital_long_3x2.png');
   scene.load.image('hospital_tall', 'assets/hospital_tall_2x3_door_left.png');
@@ -617,14 +642,16 @@ class MapScene extends Phaser.Scene {
     this.updatePanel();
   }
 
-  // Draw the tiles, rocks, scenery and hospital for the chosen map
+  // Draw the tiles, scenery and hospital for the chosen map
   drawMap() {
     // 1. Every square gets its ground picture
     for (let row = 0; row < this.rows; row++) {
       for (let col = 0; col < this.cols; col++) {
         const letter = this.grid[row][col];
         // setOrigin(0, 0) means "x, y is the top-left corner of the picture"
-        this.add.image(col * TILE, row * TILE, TILE_IMAGES[letter]).setOrigin(0, 0);
+        const isNarrow = letter === 'N' || letter === 'n';
+        const picture = isNarrow ? narrowPicture(this.grid, col, row) : TILE_IMAGES[letter];
+        this.add.image(col * TILE, row * TILE, picture).setOrigin(0, 0);
 
         // PART B: Kenney has no water tile, so water is a plain blue square
         if (letter === 'W') {
@@ -639,12 +666,7 @@ class MapScene extends Phaser.Scene {
       }
     }
 
-    // 2. Rocks on rough ground
-    for (const [col, row, picture] of this.map.rocks) {
-      this.add.image(col * TILE, row * TILE, picture).setOrigin(0, 0);
-    }
-
-    // 3. Big blocked things (stage, stalls, buildings) as coloured boxes
+    // 2. Big blocked things (stage, stalls, buildings) as coloured boxes
     const covered = new Set();   // squares a box covers, so they don't also get a tree
     for (const [col, row, w, h, kind] of this.map.blocks) {
       const colours = BLOCK_COLOURS[kind];
@@ -661,7 +683,7 @@ class MapScene extends Phaser.Scene {
       }
     }
 
-    // 4. Any other blocked square gets a tree
+    // 3. Any other blocked square gets a tree
     for (let row = 0; row < this.rows; row++) {
       for (let col = 0; col < this.cols; col++) {
         if (this.grid[row][col] === 'B' && !covered.has(col + ',' + row)) {
@@ -670,7 +692,7 @@ class MapScene extends Phaser.Scene {
       }
     }
 
-    // 5. The hospital
+    // 4. The hospital
     const h = this.map.hospital;
     this.add.image(h.col * TILE, h.row * TILE, h.image).setOrigin(0, 0);
   }
