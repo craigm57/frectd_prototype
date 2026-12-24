@@ -1,0 +1,1504 @@
+// =============================================================
+//  STEP 1: draw the map
+//  STEP 2: casualties walk along the path to the ED
+//  STEP 3: one tent treats casualties who come within range
+//  STEP 4: tap empty grass to build tents with care points
+//  STEP 5: casualty types, waves, ED capacity, win or lose
+//  STEP 6: a menu of towers, and a green/red placement preview
+//  STEP 7: phone-friendly: tap once to preview, tap again to build
+//  Later: RRV and marquee towers; sprain and stretcher casualties; leaking
+//  PART A: several maps to choose from, and a side panel for the menu
+//  STEP 8: targeting modes: tap a placed tower to choose who it treats first
+//
+//  STEP 9: maps can have different sizes, plus a bigger 20 x 11 map
+//  STEP 10: each game has its own list of waves, which can be changed during play
+//  STEP 11: map-wide factors: penalties and bonuses for speed and healing power
+//  STEP 12: building has its own function, and each tower has its own numbers
+//  STEP 13: a function to remove a tower
+//  STEP 14: a function to upgrade a tower
+//  STEP 15: Upgrade and Sell buttons in the side panel
+//  STEP 16: clearer ground: boulders mark the narrow squares, and sand can be rough too
+//
+//  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
+//  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
+//  A bigger map keeps 64-pixel tiles and simply makes the whole picture bigger.
+//  Phaser then shrinks the picture to fit the screen, so speeds and ranges
+//  mean the same number of tiles on every map.
+// =============================================================
+
+const TILE = 64;           // size of one tile, in pixels
+const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
+const MENU_WIDTH = 1232;   // the "Choose a map" screen is the size of a 16 x 9 map plus the panel
+const MENU_HEIGHT = 576;
+
+// -------------------------------------------------------------
+//  Map letters. Each letter is one tile:
+//   .  open grass      (all towers can go here)
+//   P  path            (casualties walk along this)
+//   R  rough earth     (only the cycle responder and RRV can build here)
+//   r  rough sand      (the same rule as R, but sand-coloured)
+//   N  narrow earth    (boulders in the way: only the cycle responder fits)
+//   n  narrow sand     (the same rule as N, but sand-coloured)
+//   H  hospital        (the hospital picture covers these squares)
+//   B  blocked         (trees, stalls, buildings: no towers)
+//   W  deep water      (no towers)            - used in Part B
+//   S  swim lane       (a path in the water)  - used in Part B
+// -------------------------------------------------------------
+
+// Which picture goes under each letter.
+// N and n are not here: narrowPicture() chooses theirs from the squares around them.
+const TILE_IMAGES = {
+  '.': 'grass', 'P': 'path', 'R': 'rough_earth', 'r': 'rough_sand',
+  'H': 'grass', 'B': 'grass', 'W': 'grass', 'S': 'path',
+};
+// Words for the "can't build here" message
+const GROUND_NAMES = {
+  '.': 'grass', 'P': 'the path', 'R': 'rough ground', 'r': 'rough ground',
+  'N': 'narrow ground', 'n': 'narrow ground', 'H': 'the hospital',
+  'B': 'trees or buildings', 'W': 'water', 'S': 'the swim lane',
+};
+
+// STEP 16: every narrow picture has a boulder in each corner. The letters in its
+// name are the sides that are also closed off by rocks: North, East, South, West.
+// For example 'NS' has rocks along the top and the bottom.
+const NARROW_SHAPES = [
+  'corners', 'N', 'E', 'S', 'W', 'NS', 'EW', 'NE', 'ES', 'SW', 'NW', 'NES', 'ESW', 'NSW', 'NEW',
+];
+
+// Choose the picture for the narrow square at this column and row.
+// A side is open if it touches the path, the swim lane or another narrow square.
+function narrowPicture(grid, col, row) {
+  const isOpen = (c, r) => grid[r] !== undefined && grid[r][c] !== undefined && 'PSNn'.includes(grid[r][c]);
+  let closed = '';
+  if (!isOpen(col, row - 1)) closed += 'N';
+  if (!isOpen(col + 1, row)) closed += 'E';
+  if (!isOpen(col, row + 1)) closed += 'S';
+  if (!isOpen(col - 1, row)) closed += 'W';
+  // Nothing closed, or everything closed (a square on its own): just the corner boulders
+  if (closed === '' || closed === 'NESW') closed = 'corners';
+  const colour = grid[row][col] === 'n' ? 'sand' : 'earth';
+  return 'narrow_' + colour + '_' + closed;
+}
+
+// STEP 5: the kinds of casualty (the picture has the same name as the type).
+//   speed:        pixels per second
+//   healthNeeded: how much treatment they need
+//   reward:       care points earned for treating them
+//   leak:         how fast they get worse when nobody is treating them
+//                 (treatment needed goes back up by this much each second,
+//                  but never above where they started)
+const CASUALTY_TYPES = {
+  minor_cut:       { speed: 110, healthNeeded: 60,  reward: 3,  leak: 0 },
+  sprain_or_faint: { speed: 65,  healthNeeded: 100, reward: 4,  leak: 0 },
+  walking_wounded: { speed: 80,  healthNeeded: 150, reward: 6,  leak: 0 },
+  stretcher_case:  { speed: 55,  healthNeeded: 300, reward: 12, leak: 4 },
+  cardiac_arrest:  { speed: 45,  healthNeeded: 900, reward: 30, leak: 15 },
+};
+const SECONDS_BEFORE_LEAK = 1;   // they start getting worse after this long without treatment
+
+// many('minor_cut', 3) is a shortcut for 'minor_cut', 'minor_cut', 'minor_cut'
+function many(type, count) {
+  return Array(count).fill(type);
+}
+
+// STEP 5: the waves. Each wave has:
+//   gap:  seconds between one casualty and the next
+//   list: who comes, in order
+//   countdown: (optional) seconds to wait before the wave starts.
+//              Leave it out to use SECONDS_BEFORE_WAVE.
+//   factors:   (optional) penalties or bonuses for this wave only (see START_FACTORS)
+const STANDARD_WAVES = [
+  { gap: 2.0, list: [...many('minor_cut', 8)] },
+  { gap: 1.6, list: [...many('minor_cut', 4), ...many('sprain_or_faint', 2), ...many('walking_wounded', 6)] },
+  { gap: 1.3, list: [...many('walking_wounded', 10), ...many('sprain_or_faint', 3), 'stretcher_case',
+                     ...many('minor_cut', 8)] },
+  { gap: 1.0, list: [...many('minor_cut', 10), ...many('walking_wounded', 5), 'stretcher_case',
+                     ...many('sprain_or_faint', 2), ...many('walking_wounded', 5), 'stretcher_case'] },
+  { gap: 1.0, list: [...many('walking_wounded', 10), 'stretcher_case', 'cardiac_arrest', 'stretcher_case',
+                     ...many('minor_cut', 12), ...many('walking_wounded', 12)] },
+];
+const SECONDS_BEFORE_WAVE = 5;   // breathing space before each wave
+
+// STEP 11: map-wide factors. The game multiplies by these numbers, so
+// 1 = normal, 0.8 = 20% less (a penalty), 1.2 = 20% more (a bonus).
+// They affect every tower, or every casualty, on the map. Always use numbers above 0.
+const START_FACTORS = {
+  treatmentSpeed: 1,   // how quickly towers treat, one treatment after another
+  healingPower: 1,     // how much each treatment heals
+  walkingSpeed: 1,     // how fast casualties move
+};
+
+// PART B: casualties who come in from the water.
+// On the triathlon, route 0 is the land entrance and route 1 is the water entrance.
+// swim('minor_cut', 3) means three minor cuts who come in by the water route.
+const WATER = 1;
+function swim(type, count) {
+  return Array(count).fill({ type, route: WATER });
+}
+// mix(a, b) takes turns: one from a, one from b, and so on, so both entrances stay busy
+function mix(a, b) {
+  const out = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (i < a.length) out.push(a[i]);
+    if (i < b.length) out.push(b[i]);
+  }
+  return out;
+}
+
+// The same waves, but with a longer gap between casualties (for shorter routes)
+function slower(waves, extraSeconds) {
+  return waves.map(wave => ({ gap: wave.gap + extraSeconds, list: wave.list }));
+}
+
+// STEP 10: make a separate copy of a wave.
+// Writing "const b = a" does not copy a wave: a and b would be two names for the
+// same wave, so changing one would change the other. Here we build a new wave,
+// with a new list, and a new copy of each { type, route } entry in the list.
+// (Plain names such as 'minor_cut' are text, which can be shared safely.)
+function copyWave(wave) {
+  const copy = {
+    ...wave,
+    list: wave.list.map(entry => (typeof entry === 'string' ? entry : { ...entry })),
+  };
+  if (wave.factors) copy.factors = { ...wave.factors };   // STEP 11
+  return copy;
+}
+
+// Six waves for maps with two entrances. The triathlon and the bigger map share them.
+// many() sends people in by route 0 and swim() by route 1. On the triathlon route 1 is
+// the water; on the bigger map it is the top entrance.
+const TWO_ENTRANCE_WAVES = [
+  // 1: land, minor cuts
+  { gap: 1.8, list: [...many('minor_cut', 10)] },
+  // 2: water, minor cuts and sprains
+  { gap: 1.5, list: [...swim('minor_cut', 8), ...swim('sprain_or_faint', 6)] },
+  // 3: land walking wounded, and water minor cuts, taking turns
+  { gap: 1.3, list: mix(many('walking_wounded', 12), swim('minor_cut', 10)) },
+  // 4: land, stretcher cases and walking wounded
+  { gap: 1.3, list: [...many('walking_wounded', 6), 'stretcher_case', ...many('walking_wounded', 6),
+                     'stretcher_case'] },
+  // 5: water, a larger group coming in faster
+  { gap: 0.7, list: [...swim('minor_cut', 10), ...swim('sprain_or_faint', 6), ...swim('minor_cut', 10)] },
+  // 6: land cardiac arrest and stretcher cases, water minor cuts and sprains
+  { gap: 1.3, list: mix(['stretcher_case', 'cardiac_arrest', ...many('walking_wounded', 4), 'stretcher_case'],
+                        [...swim('minor_cut', 8), ...swim('sprain_or_faint', 4)]) },
+];
+
+// -------------------------------------------------------------
+//  PART A: the maps. Each map has:
+//   name:     shown on the start screen
+//   grid:     the letters, one string per row (any size: the game counts the rows and columns)
+//   routes:   the path(s) casualties walk, as lists of [column, row] corners.
+//             The first corner is just off the left edge.
+//   entrances: names for the routes, if there is more than one
+//   hospital: which picture, and the column and row of its top-left corner
+//   blocks:   big blocked things drawn as coloured boxes: [column, row, width, height, kind]
+//             Any other B square gets a tree.
+//   waves:    the waves for this map
+//   messageCol: (optional) the column to centre messages on, to keep them off an entrance
+// -------------------------------------------------------------
+const MAPS = {
+  park: {
+    name: 'Park',
+    grid: [
+      '................',
+      '...PPPPP........',
+      '...PRRRP........',
+      '...PRRRP.....HHH',
+      'PPPP...P..PPPHHH',
+      '.......P..P.....',
+      '.......P..P.....',
+      '.......PPPP.....',
+      '.......NNNN.....',
+    ],
+    routes: [[[-1, 4], [3, 4], [3, 1], [7, 1], [7, 7], [10, 7], [10, 4], [13, 4]]],
+    hospital: { image: 'hospital_long', col: 13, row: 3 },
+    blocks: [],
+    waves: STANDARD_WAVES,
+  },
+
+  festival: {
+    name: 'Festival',
+    grid: [
+      'BB.............B',
+      'PPPPPPPPPPPP.BBB',
+      'B....BB....P.BBB',
+      '...........P.BBB',
+      'RRPPPPPPPPPP....',
+      'RRP..NNNN...BB..',
+      'RRP..NNNN.....HH',
+      'RRPPPPPPPPPPPPHH',
+      'RR..BB........HH',
+    ],
+    routes: [[[-1, 1], [11, 1], [11, 4], [2, 4], [2, 7], [14, 7]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 6 },
+    blocks: [
+      [13, 1, 3, 3, 'stage'],    // main stage
+      [5, 2, 2, 1, 'stall'],     // food stall
+      [12, 5, 2, 1, 'stall'],    // food stall
+    ],
+    waves: STANDARD_WAVES,
+  },
+
+  fun_run: {
+    name: 'Fun run',
+    grid: [
+      'B...B......BBB..',
+      'PPPPPPPPP..BBB..',
+      '.NNNNNBBPRR.....',
+      '......BBPRR...BB',
+      '..BBB...PRR...BB',
+      '..BBB...PBBB....',
+      '........PBBB..HH',
+      'BB......PPPPPPHH',
+      'BB............HH',
+    ],
+    routes: [[[-1, 1], [8, 1], [8, 7], [14, 7]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 6 },
+    blocks: [
+      [11, 0, 3, 2, 'building'],
+      [6, 2, 2, 2, 'building'],   // the building by the first corner
+      [2, 4, 3, 2, 'building'],   // town centre
+      [9, 5, 3, 2, 'building'],
+    ],
+    // The route is short, so casualties come 0.3 s further apart to keep it fair
+    waves: slower(STANDARD_WAVES, 0.3),
+  },
+
+  // PART B: two entrances. Swimmers come ashore, then both routes join before the hospital.
+  triathlon: {
+    name: 'Triathlon',
+    grid: [
+      'WWWWWWBB....BBBB',
+      'SSSSSPPPP.BBBBBB',
+      'nnnnnn..P.BB....',
+      'rrrrrr..P.....HH',
+      '....B...PPPPPPHH',
+      '........PRRR..HH',
+      'PPPPPPPPPRRR....',
+      '...RRRR.......BB',
+      'BBB...........BB',
+    ],
+    routes: [
+      [[-1, 6], [8, 6], [8, 4], [14, 4]],   // route 0: land entrance
+      [[-1, 1], [8, 1], [8, 4], [14, 4]],   // route 1: water entrance (WATER)
+    ],
+    entrances: ['LAND', 'WATER'],
+    hospital: { image: 'hospital_tall', col: 14, row: 3 },
+    blocks: [
+      [10, 1, 2, 2, 'stall'],
+    ],
+    waves: TWO_ENTRANCE_WAVES,
+  },
+
+  // STEP 9: a bigger map, 20 x 11, with two entrances (the left and the top).
+  two_gates: {
+    name: 'Two gates (bigger)',
+    grid: [
+      'BB........P....BBBBB',
+      'PPPPPPP.B.P....BBBBB',
+      'BB....P...P....BBBBB',
+      'BB.NN.P...PPPPPPP...',
+      '...NN.P.BB......P.BB',
+      'RRPPPPP.BB.NNN..P.BB',
+      'RRP...B...PPPPPPP...',
+      'RRP.......P.........',
+      'R.P..BB...P.rr....HH',
+      'RRPPPPPPPPPPPPPPPPHH',
+      'RR....nnn...rr....HH',
+    ],
+    routes: [
+      [[-1, 1], [6, 1], [6, 5], [2, 5], [2, 9], [18, 9]],               // route 0: from the left
+      [[10, -1], [10, 3], [16, 3], [16, 6], [10, 6], [10, 9], [18, 9]], // route 1: from the top
+    ],
+    entrances: ['LEFT', 'TOP'],
+    messageCol: 5,   // keep messages away from the top entrance
+    hospital: { image: 'hospital_tall', col: 18, row: 8 },
+    blocks: [
+      [15, 0, 5, 3, 'stage'],
+      [0, 2, 2, 2, 'stall'],
+      [5, 8, 2, 1, 'stall'],
+      [8, 4, 2, 2, 'building'],
+      [18, 4, 2, 2, 'building'],
+    ],
+    waves: TWO_ENTRANCE_WAVES,
+  },
+};
+
+// Colours for the big blocked things
+const BLOCK_COLOURS = {
+  stage:    { fill: 0x5b4a8b, edge: 0x2c2350 },
+  stall:    { fill: 0xe08c45, edge: 0x5a3415 },
+  building: { fill: 0xa65e4e, edge: 0x3a1f19 },
+};
+
+// STEP 6: the kinds of tower (the picture has the same name as the type).
+//   name:          shown on the menu button
+//   cost:          care points to build one
+//   range:         how far it can reach, in pixels
+//   healPerHit:    how much treatment it gives each time
+//   secondsPerHit: how often it treats someone
+//   canBuildOn:    which map letters it can go on (see the letter key above)
+//   upgrades:      STEP 15: what each upgrade costs, and the tower's new numbers.
+//                  The first one takes it to level 2, the second one to level 3.
+//                  (These come from the "Upgrades and refunds" tab of the design sheet.)
+//
+// Treatment speed depends on how many staff a tower has:
+//   slow   (0.8 s): cycle responder (one person on their own)
+//   medium (0.5 s): simple tent and RRV car (a couple of staff)
+//   fast  (0.25 s): ambulance (three staff) and marquee (large tent)
+// Idea for later: treating a cardiac arrest doubles the wait before that tower's next shot.
+const TOWER_TYPES = {
+  tent_simple: {
+    name: 'Tent', cost: 50, range: 150, healPerHit: 15, secondsPerHit: 0.5,    // medium
+    canBuildOn: ['.'],
+    upgrades: [
+      { cost: 30, healPerHit: 20, range: 160 },
+      { cost: 50, healPerHit: 25, range: 170 },
+    ],
+  },
+  cycle_responder: {
+    name: 'Cycle responder', cost: 25, range: 130, healPerHit: 15, secondsPerHit: 0.8,   // slow
+    canBuildOn: ['.', 'R', 'r', 'N', 'n'],   // the only one that fits on narrow ground
+    upgrades: [
+      { cost: 15, healPerHit: 20, range: 140 },
+      { cost: 25, healPerHit: 25, range: 150 },
+    ],
+  },
+  // RRV: two staff in a small car, so no stronger than a tent. Its advantage is
+  // only where it can go: rough ground as well as grass.
+  rrv_car: {
+    name: 'RRV', cost: 60, range: 150, healPerHit: 15, secondsPerHit: 0.5,   // medium
+    canBuildOn: ['.', 'R', 'r'],
+    upgrades: [
+      { cost: 35, healPerHit: 20, range: 160 },
+      { cost: 60, healPerHit: 25, range: 170 },
+    ],
+  },
+  // Marquee: a large tent with more staff, so fast, but it can't reach far
+  tent_marquee: {
+    name: 'Marquee', cost: 110, range: 130, healPerHit: 15, secondsPerHit: 0.25,   // fast
+    canBuildOn: ['.'],
+    upgrades: [
+      { cost: 65, healPerHit: 20, range: 140 },
+      { cost: 110, healPerHit: 25, range: 150 },
+    ],
+  },
+  ambulance: {
+    name: 'Ambulance', cost: 150, range: 170, healPerHit: 18, secondsPerHit: 0.25,  // fast
+    canBuildOn: ['.'],
+    upgrades: [
+      { cost: 90, healPerHit: 24, range: 170 },
+      { cost: 150, healPerHit: 30, range: 170 },
+    ],
+  },
+};
+
+// STEP 15: selling a tower gives back this percentage of everything paid for it,
+// upgrades included
+const REFUND_PERCENT = 60;
+
+// STEP 8: targeting modes: who a tower treats first when several people are in range.
+//   name:  shown on the button
+//   hint:  a short explanation (not shown at the moment: kept for the tutorial level)
+//   score: gives each casualty a number. The LOWEST number is treated first.
+//          A minus sign flips the order, so the biggest value wins instead.
+const TARGET_MODES = {
+  first:      { name: 'First',      hint: 'nearest the ED',        score: (tower, c) => distanceToED(c) },
+  last:       { name: 'Last',       hint: 'furthest from the ED',  score: (tower, c) => -distanceToED(c) },
+  weakest:    { name: 'Weakest',    hint: 'needs most treatment',  score: (tower, c) => -c.healthNeeded },
+  healthiest: { name: 'Healthiest', hint: 'needs least treatment', score: (tower, c) => c.healthNeeded },
+  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
+};
+const START_TARGET_MODE = 'first';   // what every new tower uses
+
+// How far a casualty still has to walk to reach the ED, in pixels
+function distanceToED(casualty) {
+  return casualty.routeLength - casualty.travelled;
+}
+
+// How far a casualty is from a tower, in a straight line
+function distanceToTower(tower, casualty) {
+  return Phaser.Math.Distance.Between(tower.x, tower.y, casualty.x, casualty.y);
+}
+
+// Pick one casualty from a list, using the tower's targeting mode
+function choosePatient(tower, casualties) {
+  const score = TARGET_MODES[tower.targetMode].score;
+  const sorted = [...casualties].sort((a, b) =>
+    score(tower, a) - score(tower, b) ||      // lowest score first...
+    distanceToED(a) - distanceToED(b)         // ...and if it's a tie, nearest the ED
+  );
+  return sorted[0];
+}
+
+// STEP 5: how much the ED can take. A casualty who arrives
+// takes away whatever treatment they still need.
+const ED_CAPACITY = 500;
+
+// STEP 4: care points (the money of the game)
+const START_CARE_POINTS = 100;   // enough for 2 tents
+
+// Text styles
+const FONT = 'Arial, sans-serif';
+const PANEL_TEXT = { fontFamily: FONT, fontSize: '18px', fontStyle: 'bold', color: '#ffffff' };
+
+// Turn a [column, row] into the pixel position of that tile's centre
+function tileCentre([col, row]) {
+  return { x: col * TILE + TILE / 2, y: row * TILE + TILE / 2 };
+}
+
+// How long a route is, in pixels, from its first corner to its last
+function routeLength(route) {
+  let total = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = tileCentre(route[i - 1]);
+    const b = tileCentre(route[i]);
+    total += Phaser.Math.Distance.Between(a.x, a.y, b.x, b.y);
+  }
+  return total;
+}
+
+// A button: a dark box with words on it. Returns the box so we can listen for taps.
+function makeButton(scene, x, y, width, height, words, depth) {
+  const box = scene.add.rectangle(x, y, width, height, 0x1b3a2a, 0.95)
+    .setStrokeStyle(3, 0xffffff, 0.8).setDepth(depth).setInteractive();
+  scene.add.text(x, y, words, { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffffff', align: 'center' })
+    .setOrigin(0.5).setDepth(depth + 1);
+  return box;
+}
+
+// The full-screen button. Tapping it hides the browser's bars, so the game can
+// grow to fill the phone. Tapping it again brings them back.
+// With withWords it says "Full screen"; without, it is just a small icon.
+function makeFullScreenButton(scene, x, y, width, height, depth, withWords) {
+  // Some browsers (such as on iPhones) can't do this, so leave the button out
+  if (!scene.scale.fullscreen.available) return;
+
+  const box = scene.add.rectangle(x, y, width, height, 0x1b3a2a, 0.95)
+    .setStrokeStyle(2, 0xffffff, 0.8).setDepth(depth).setInteractive();
+  const icon = scene.add.graphics({ x: withWords ? x - width / 2 + 45 : x, y }).setDepth(depth + 1);
+  const label = scene.add.text(x + 25, y, '', { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffffff' })
+    .setOrigin(0.5).setDepth(depth + 1).setVisible(withWords);
+
+  // Draw four corners: pointing outwards for "bigger", inwards for "smaller"
+  const refresh = () => {
+    const isFull = scene.scale.isFullscreen;
+    const corner = isFull ? 4 : 12;   // how far each corner's point is from the middle
+    const end = isFull ? 12 : 4;      // how far its two ends are from the middle
+    icon.clear().lineStyle(3, 0xffffff, 1);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        icon.beginPath();
+        icon.moveTo(sx * end, sy * corner);
+        icon.lineTo(sx * corner, sy * corner);
+        icon.lineTo(sx * corner, sy * end);
+        icon.strokePath();
+      }
+    }
+    label.setText(isFull ? 'Exit full screen' : 'Full screen');
+  };
+  refresh();
+
+  // Browsers only allow full screen when a finger lifts, so this uses
+  // 'pointerup' where our other buttons use 'pointerdown'.
+  box.on('pointerup', () => scene.scale.toggleFullscreen());
+
+  // Redraw whenever full screen starts or stops, even if the player left it
+  // with the phone's Back gesture. Stop listening when this screen closes.
+  scene.scale.on('enterfullscreen', refresh);
+  scene.scale.on('leavefullscreen', refresh);
+  scene.events.once('shutdown', () => {
+    scene.scale.off('enterfullscreen', refresh);
+    scene.scale.off('leavefullscreen', refresh);
+  });
+}
+
+// Pictures both scenes need
+function loadPictures(scene) {
+  scene.load.image('grass', 'assets/towerDefense_tile119.png');
+  scene.load.image('path',  'assets/towerDefense_tile257.png');
+  scene.load.image('rough_earth', 'assets/towerDefense_tile158.png');
+  scene.load.image('rough_sand',  'assets/rough_sand.png');
+  for (const shape of NARROW_SHAPES) {
+    for (const colour of ['earth', 'sand']) {
+      const picture = 'narrow_' + colour + '_' + shape;
+      scene.load.image(picture, 'assets/' + picture + '.png');
+    }
+  }
+  scene.load.image('tree',  'assets/towerDefense_tile134.png');
+  scene.load.image('hospital_long', 'assets/hospital_long_3x2.png');
+  scene.load.image('hospital_tall', 'assets/hospital_tall_2x3_door_left.png');
+  for (const type of Object.keys(TOWER_TYPES)) scene.load.image(type, 'assets/' + type + '.png');
+  for (const type of Object.keys(CASUALTY_TYPES)) scene.load.image(type, 'assets/' + type + '.png');
+}
+
+// =============================================================
+//  PART A: the start screen, where you choose a map
+// =============================================================
+class ChooseMapScene extends Phaser.Scene {
+  constructor() {
+    super('ChooseMapScene');
+  }
+
+  preload() {
+    loadPictures(this);
+  }
+
+  create() {
+    const width = MENU_WIDTH;
+    this.scale.setGameSize(MENU_WIDTH, MENU_HEIGHT);   // the last map may have been a different size
+    this.add.rectangle(0, 0, width, MENU_HEIGHT, 0x2e7d4f).setOrigin(0, 0);
+    this.add.text(width / 2, 70, 'Choose a map', {
+      fontFamily: FONT, fontSize: '44px', fontStyle: 'bold', color: '#ffffff',
+    }).setOrigin(0.5);
+
+    // One button per map, in three columns
+    const keys = Object.keys(MAPS);
+    keys.forEach((key, i) => {
+      const map = MAPS[key];
+      const x = width / 2 + (i % 3 - 1) * 380;
+      const y = 200 + Math.floor(i / 3) * 140;
+      const box = makeButton(this, x, y, 350, 100, map.name + '\n' + map.waves.length + ' waves', 1);
+      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
+    });
+
+    makeFullScreenButton(this, width / 2, 490, 380, 80, 1, true);
+  }
+}
+
+// =============================================================
+//  The game itself
+// =============================================================
+class MapScene extends Phaser.Scene {
+  constructor() {
+    super('MapScene');
+  }
+
+  // init(): Phaser gives us the data passed to scene.start(), here the chosen map
+  init(data) {
+    this.mapKey = data.mapKey || 'park';
+    this.map = MAPS[this.mapKey];
+    this.grid = this.map.grid;
+    // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
+    // so every game starts with the map's original waves.
+    this.waves = this.map.waves.map(copyWave);
+
+    // STEP 11: every game starts with its own copy of the factors, all at 1
+    this.factors = { ...START_FACTORS };
+
+    // STEP 9: work out the sizes from the grid, so any size of map works
+    this.rows = this.grid.length;
+    this.cols = this.grid[0].length;
+    this.mapWidth = this.cols * TILE;
+    this.mapHeight = this.rows * TILE;
+    // Taller maps are shrunk more to fit the screen, so we enlarge the panel to
+    // match. That way its words and buttons look the same size on every map.
+    this.panelScale = this.mapHeight / MENU_HEIGHT;   // 1 for 9 rows, 1.22 for 11 rows
+  }
+
+  // create(): runs every time a game starts, to build the screen
+  create() {
+    // STEP 9: make the game picture the right size for this map
+    this.scale.setGameSize(Math.round(this.mapWidth + PANEL_WIDTH * this.panelScale), this.mapHeight);
+    this.drawMap();
+
+    // Towers are built by tapping, so we start with none
+    this.towers = [];
+    this.casualties = [];
+    this.carePoints = START_CARE_POINTS;
+    this.edCapacity = ED_CAPACITY;
+
+    // PART A: the side panel with the numbers and the tower menu
+    this.selectedTower = 'tent_simple';
+    this.createPanel();
+
+    // STEP 6: the placement preview: a see-through tower and its range circle,
+    // which follows the pointer around
+    this.previewCircle = this.add.circle(0, 0, 10).setDepth(15).setVisible(false);
+    this.previewImage = this.add.image(0, 0, 'tent_simple').setAlpha(0.6).setDepth(15).setVisible(false);
+    this.input.on('pointermove', (pointer, overUI) => this.updatePreview(pointer, overUI));
+
+    // A short message at the top of the map, for "can't build here" etc.
+    // It goes in the middle, unless the map asks for a different column.
+    const messageX = this.map.messageCol ? this.map.messageCol * TILE : this.mapWidth / 2;
+    this.messageText = this.add.text(messageX, 10, '', {
+      fontFamily: FONT, fontSize: '20px', color: '#ffffff',
+      backgroundColor: '#b71c1cdd', padding: { x: 8, y: 4 },
+    }).setOrigin(0.5, 0).setDepth(20).setScale(this.panelScale).setVisible(false);
+
+    // When the player taps or clicks, try to build there.
+    // "overUI" is a list of buttons or panel items under the pointer.
+    this.input.on('pointerdown', (pointer, overUI) => this.handleTap(pointer, overUI));
+
+    // A drawing layer for the health bars and treatment beams.
+    // We wipe it and redraw it every frame.
+    this.overlay = this.add.graphics().setDepth(10);
+
+    // STEP 5: get ready for the first wave
+    this.gameOver = false;
+    this.waveNumber = 0;        // 0 means "before wave 1"
+    this.startNextWave();
+    this.updatePanel();
+  }
+
+  // Draw the tiles, scenery and hospital for the chosen map
+  drawMap() {
+    // 1. Every square gets its ground picture
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
+        const letter = this.grid[row][col];
+        // setOrigin(0, 0) means "x, y is the top-left corner of the picture"
+        const isNarrow = letter === 'N' || letter === 'n';
+        const picture = isNarrow ? narrowPicture(this.grid, col, row) : TILE_IMAGES[letter];
+        this.add.image(col * TILE, row * TILE, picture).setOrigin(0, 0);
+
+        // PART B: Kenney has no water tile, so water is a plain blue square
+        if (letter === 'W') {
+          this.add.rectangle(col * TILE, row * TILE, TILE, TILE, 0x4aa8d8).setOrigin(0, 0);
+        }
+        // The swim lane: lighter water with orange buoys along both edges
+        if (letter === 'S') {
+          this.add.rectangle(col * TILE, row * TILE, TILE, TILE, 0xa8dcf5).setOrigin(0, 0);
+          this.add.circle(col * TILE + TILE / 2, row * TILE + 6, 5, 0xf39c12);
+          this.add.circle(col * TILE + TILE / 2, row * TILE + TILE - 6, 5, 0xf39c12);
+        }
+      }
+    }
+
+    // 2. Big blocked things (stage, stalls, buildings) as coloured boxes
+    const covered = new Set();   // squares a box covers, so they don't also get a tree
+    for (const [col, row, w, h, kind] of this.map.blocks) {
+      const colours = BLOCK_COLOURS[kind];
+      const box = this.add.rectangle(col * TILE + 4, row * TILE + 4, w * TILE - 8, h * TILE - 8, colours.fill)
+        .setOrigin(0, 0).setStrokeStyle(4, colours.edge);
+      if (kind === 'stall') {
+        // White stripes so it looks like a stall awning
+        for (let x = col * TILE + 16; x < (col + w) * TILE - 12; x += 22) {
+          this.add.rectangle(x, row * TILE + 8, 9, h * TILE - 16, 0xfde3c4).setOrigin(0, 0);
+        }
+      }
+      for (let c = col; c < col + w; c++) {
+        for (let r = row; r < row + h; r++) covered.add(c + ',' + r);
+      }
+    }
+
+    // 3. Any other blocked square gets a tree
+    for (let row = 0; row < this.rows; row++) {
+      for (let col = 0; col < this.cols; col++) {
+        if (this.grid[row][col] === 'B' && !covered.has(col + ',' + row)) {
+          this.add.image(col * TILE, row * TILE, 'tree').setOrigin(0, 0);
+        }
+      }
+    }
+
+    // 4. The hospital
+    const h = this.map.hospital;
+    this.add.image(h.col * TILE, h.row * TILE, h.image).setOrigin(0, 0);
+  }
+
+  // ---------------------------------------------------------
+  //  PART A: the side panel
+  // ---------------------------------------------------------
+
+  createPanel() {
+    // Everything is placed as if the panel started at 0 and the map had 9 rows.
+    // At the end we move it all to the right of the map and scale it, in one go.
+    const left = 0;
+    const alreadyThere = this.children.list.length;   // how many things are on screen so far
+
+    // The dark background. setInteractive() makes it "catch" taps, so tapping
+    // the panel never builds a tower.
+    this.add.rectangle(left, 0, PANEL_WIDTH, MENU_HEIGHT, 0x1e2a24).setOrigin(0, 0)
+      .setDepth(19).setInteractive();
+
+    // Slightly smaller words, to leave room for the full-screen button beside them
+    const numbers = { ...PANEL_TEXT, fontSize: '17px' };
+    this.careText = this.add.text(left + 8, 12, '', numbers).setDepth(20);
+    this.edText = this.add.text(left + 8, 40, '', numbers).setDepth(20);
+    makeFullScreenButton(this, left + PANEL_WIDTH - 24, 34, 40, 56, 20, false);
+    this.waveText = this.add.text(left + 8, 68, '', {
+      ...PANEL_TEXT, fontStyle: 'normal', fontSize: '17px', wordWrap: { width: PANEL_WIDTH - 20 },
+    }).setDepth(20);
+
+    this.createTowerMenu(left + 6, 126);
+    this.createTargetMenu(left + 6, 126);   // STEP 8: hidden until a placed tower is tapped
+
+    // STEP 9: gather up everything we just made into one container
+    const panelParts = this.children.list.slice(alreadyThere);
+    this.add.container(this.mapWidth, 0, panelParts).setScale(this.panelScale).setDepth(19);
+  }
+
+  // One button per tower, stacked in the panel, cheapest first
+  createTowerMenu(left, top) {
+    this.menuButtons = [];
+    const width = PANEL_WIDTH - 12, height = 84, gap = 6;
+    const types = Object.keys(TOWER_TYPES);
+    types.sort((a, b) => TOWER_TYPES[a].cost - TOWER_TYPES[b].cost);
+
+    for (const type of types) {
+      const info = TOWER_TYPES[type];
+      const box = this.add.rectangle(left, top, width, height, 0x000000, 0.5)
+        .setOrigin(0, 0).setDepth(20).setInteractive();
+      const icon = this.add.image(left + 34, top + height / 2, type).setScale(0.9).setDepth(21);
+      const label = this.add.text(left + 72, top + 18, info.name + '\n' + info.cost + ' points', {
+        fontFamily: FONT, fontSize: '17px', color: '#ffffff', lineSpacing: 4,
+        wordWrap: { width: width - 76 },
+      }).setDepth(21);
+
+      // Tapping the button picks this tower
+      box.on('pointerdown', () => {
+        this.selectedTower = type;
+        this.pendingTile = null;   // STEP 7: forget any half-finished phone tap
+        this.refreshMenu();
+      });
+
+      this.menuButtons.push({ type, box, icon, label });
+      top += height + gap;
+    }
+    this.refreshMenu();
+  }
+
+  // Outline the picked tower in yellow, and grey out any you can't afford
+  refreshMenu() {
+    for (const b of this.menuButtons) {
+      const picked = b.type === this.selectedTower;
+      b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
+      const affordable = this.carePoints >= TOWER_TYPES[b.type].cost;
+      b.icon.setAlpha(affordable ? 1 : 0.4);
+      b.label.setAlpha(affordable ? 1 : 0.5);
+    }
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 8: the menu for a placed tower: who it treats first,
+  //  and (STEP 15) upgrading and selling it
+  // ---------------------------------------------------------
+
+  // Build this menu once. It sits in the same place as the tower menu,
+  // and we show one or the other.
+  createTargetMenu(left, top) {
+    this.openTower = null;      // the placed tower we are choosing for, if any
+    this.sellPending = false;   // STEP 15: true after the first tap on Sell
+    this.targetButtons = [];
+    this.targetParts = [];      // everything in this menu, so we can show or hide it all
+    const width = PANEL_WIDTH - 12, gap = 6;
+    const middle = left + width / 2;
+
+    // Two helpers, so each button below takes only a line or two
+    const addBox = (x, y, w, h, colour) => {
+      const box = this.add.rectangle(x, y, w, h, colour).setOrigin(0, 0)
+        .setStrokeStyle(2, 0xffffff, 0.8).setDepth(20).setInteractive();
+      this.targetParts.push(box);
+      return box;
+    };
+    const addWords = (x, y, words, size, bold) => {
+      const text = this.add.text(x, y, words, {
+        fontFamily: FONT, fontSize: size + 'px', fontStyle: bold ? 'bold' : 'normal', color: '#ffffff',
+      }).setOrigin(0.5).setDepth(21);
+      this.targetParts.push(text);
+      return text;
+    };
+
+    this.targetIcon = this.add.image(left + 28, top + 28, 'tent_simple').setScale(0.8).setDepth(21);
+    this.targetParts.push(this.targetIcon);
+    this.targetTitle = addWords(left + 60, top + 28, '', 17, true).setOrigin(0, 0.5);
+    addWords(left + 2, top + 70, 'Treat first:', 15, false).setOrigin(0, 0.5).setColor('#cfe3d6');
+
+    // The targeting modes, two to a row. If the last one is alone, it fills the row.
+    const modes = Object.keys(TARGET_MODES);
+    const half = (width - gap) / 2;
+    modes.forEach((mode, i) => {
+      const alone = i === modes.length - 1 && i % 2 === 0;
+      const w = alone ? width : half;
+      const x = left + (i % 2) * (half + gap);        // i % 2 is 0 on the left, 1 on the right
+      const y = top + 82 + Math.floor(i / 2) * 47;    // go down a row after every two
+      const box = addBox(x, y, w, 42, 0x0f1512);
+      addWords(x + w / 2, y + 21, TARGET_MODES[mode].name, 16, true);
+      box.on('pointerdown', () => {
+        this.openTower.targetMode = mode;   // the tower uses this from its next treatment
+        this.sellPending = false;
+        this.refreshTargetMenu();
+      });
+      this.targetButtons.push({ mode, box });
+    });
+
+    // STEP 15: Upgrade and Sell. refreshTargetMenu() fills in the words.
+    this.upgradeBox = addBox(left, top + 228, width, 88, 0x1565c0);
+    this.upgradeTitle = addWords(middle, top + 246, '', 18, true);
+    this.upgradeDetails = addWords(middle, top + 284, '', 16, false).setAlign('center').setLineSpacing(4);
+    this.upgradeBox.on('pointerdown', () => this.tapUpgrade());
+
+    this.sellBox = addBox(left, top + 323, width, 52, 0x5d2323);
+    this.sellTitle = addWords(middle, top + 349, '', 17, true).setAlign('center');
+    this.sellBox.on('pointerdown', () => this.tapSell());
+
+    const doneBox = addBox(left, top + 382, width, 60, 0x2e7d4f);
+    addWords(middle, top + 412, 'Done', 22, true);
+    doneBox.on('pointerdown', () => this.closeTargetMenu());
+
+    this.showTargetMenu(false);
+  }
+
+  // true: show the targeting menu. false: show the tower menu.
+  // (Phaser ignores taps on hidden things, so the hidden menu can't be pressed.)
+  showTargetMenu(show) {
+    for (const b of this.menuButtons) {
+      for (const thing of [b.box, b.icon, b.label]) thing.setVisible(!show);
+    }
+    for (const thing of this.targetParts) thing.setVisible(show);
+  }
+
+  // The player tapped a placed tower
+  openTargetMenu(tower) {
+    this.closeTargetMenu();   // in case another tower was open
+    this.openTower = tower;
+    this.sellPending = false;
+    this.pendingTile = null;  // forget any half-finished phone tap
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+    // Light up this tower's range circle
+    tower.rangeCircle.setFillStyle(0xffd54f, 0.2).setStrokeStyle(4, 0xffd54f, 1);
+    this.targetIcon.setTexture(tower.texture.key);
+    this.refreshTargetMenu();
+    this.showTargetMenu(true);
+  }
+
+  // Go back to the tower menu
+  closeTargetMenu() {
+    if (!this.openTower) return;
+    this.openTower.rangeCircle.setFillStyle(0xffffff, 0.06).setStrokeStyle(2, 0xffffff, 0.35);
+    this.openTower = null;
+    this.showTargetMenu(false);
+  }
+
+  // Bring the menu up to date with the tower it is open for
+  refreshTargetMenu() {
+    const tower = this.openTower;
+    this.targetTitle.setText(tower.info.name + '\nLevel ' + tower.level);
+
+    // Outline the mode this tower is using in yellow
+    for (const b of this.targetButtons) {
+      const picked = b.mode === tower.targetMode;
+      b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
+    }
+
+    // STEP 15: what the next upgrade costs, and what it changes
+    const next = this.nextUpgrade(tower);
+    if (next) {
+      // Players see range in squares, to one decimal place
+      const squares = pixels => (pixels / TILE).toFixed(1);
+      const lines = ['Healing ' + tower.info.healPerHit + ' → ' + next.healPerHit];
+      if (next.range !== tower.info.range) {
+        lines.push('Range ' + squares(tower.info.range) + ' → ' + squares(next.range) + ' squares');
+      }
+      this.upgradeTitle.setText('Upgrade: ' + next.cost + ' points');
+      this.upgradeDetails.setText(lines.join('\n'));
+    } else {
+      this.upgradeTitle.setText('Fully upgraded');
+      this.upgradeDetails.setText('');
+    }
+    this.upgradeBox.setFillStyle(next ? 0x1565c0 : 0x2a332e);   // blue, or grey at the top level
+    const greyedOut = next && this.carePoints < next.cost;
+    for (const thing of [this.upgradeBox, this.upgradeTitle, this.upgradeDetails]) {
+      thing.setAlpha(greyedOut ? 0.5 : 1);
+    }
+
+    // STEP 15: after one tap, the Sell button turns bright red and asks for another
+    const refund = this.refundFor(tower);
+    this.sellTitle.setText(this.sellPending
+      ? 'Tap again to sell\nfor ' + refund + ' points'
+      : 'Sell: get ' + refund + ' points');
+    this.sellBox.setFillStyle(this.sellPending ? 0xc62828 : 0x5d2323)
+      .setStrokeStyle(this.sellPending ? 4 : 2, this.sellPending ? 0xffd54f : 0xffffff, 0.9);
+  }
+
+  // STEP 15: the next upgrade for this tower, or undefined if it is at the top level.
+  // Lists count from 0, so a level 1 tower's next upgrade is number 0 in the list.
+  nextUpgrade(tower) {
+    return tower.info.upgrades[tower.level - 1];
+  }
+
+  // STEP 15: care points the player gets for selling this tower, rounded down
+  refundFor(tower) {
+    return Math.floor(tower.pointsPaid * REFUND_PERCENT / 100);
+  }
+
+  // STEP 15: the player tapped Upgrade
+  tapUpgrade() {
+    this.sellPending = false;
+    const next = this.nextUpgrade(this.openTower);
+    if (next) {
+      // Split the upgrade into its cost and the rest (the new numbers)
+      const { cost, ...changes } = next;
+      if (!this.upgradeTower(this.openTower, cost, changes)) {
+        this.showMessage('Not enough care points (this upgrade costs ' + cost + ')');
+      }
+    }
+    this.refreshTargetMenu();
+  }
+
+  // STEP 15: the player tapped Sell. The first tap only asks; the second one sells.
+  tapSell() {
+    if (!this.sellPending) {
+      this.sellPending = true;
+      this.refreshTargetMenu();
+      return;
+    }
+    const refund = this.refundFor(this.openTower);
+    if (this.removeTower(this.openTower)) {   // this closes the menu too
+      this.carePoints += refund;
+      this.updatePanel();
+    }
+  }
+
+  // Show the numbers in the panel
+  updatePanel() {
+    this.careText.setText('Care points: ' + this.carePoints);
+    this.edText.setText('ED capacity: ' + Math.max(0, this.edCapacity));
+    let words = 'Wave ' + this.waveNumber + ' of ' + this.waves.length;
+    if (this.waveFrom) words += ' from ' + this.waveFrom;   // PART B: which entrance
+    if (!this.waveStarted && this.spawnTimer > 0) {
+      words += ' starts in ' + Math.ceil(this.spawnTimer);
+    }
+    this.waveText.setText(words);
+    this.refreshMenu();   // grey out towers you can't afford
+    if (this.openTower) this.refreshTargetMenu();   // STEP 15: and an upgrade you can't afford
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 5: waves
+  // ---------------------------------------------------------
+
+  // Get the next wave ready. It starts after a short countdown.
+  startNextWave() {
+    this.waveNumber++;
+    const wave = this.waves[this.waveNumber - 1];
+    this.spawnQueue = [...wave.list];   // a copy of who is still to come
+    this.spawnGap = wave.gap;
+    // Countdown before the first one ("??" means "or, if that is missing, use...")
+    this.spawnTimer = wave.countdown ?? SECONDS_BEFORE_WAVE;
+    this.waveStarted = false;
+
+    // PART B: on a map with two entrances, warn which way this wave is coming
+    this.waveFrom = null;
+    if (this.map.routes.length > 1) {
+      // Keep the names of the entrances that somebody in this wave uses
+      // (a plain name such as 'minor_cut' has no route, which means route 0)
+      const used = this.map.entrances.filter((name, i) => wave.list.some(entry => (entry.route || 0) === i));
+      this.waveFrom = used.join(' and ');
+      this.showMessage('Next wave: from ' + this.waveFrom, true, 4000);
+    }
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 10: changing the waves during play
+  //
+  //  Nothing in the game uses these three functions yet. They are here for later
+  //  ideas, such as Major Incident mode.
+  //
+  //  "number" is the wave number the player sees, so the first wave is 1.
+  //  Only waves after the current one can be changed. A wave becomes the current
+  //  one as soon as its countdown starts.
+  //  Each function gives back true if it worked, or false if it could not be done.
+  // ---------------------------------------------------------
+
+  // Is this the number of a wave that is still to come?
+  isUpcomingWave(number) {
+    return Number.isInteger(number) && number > this.waveNumber && number <= this.waves.length;
+  }
+
+  // Add an extra wave. It goes right after the current wave unless you give a number.
+  // Later waves move back by one. Examples:
+  //   this.addWave({ gap: 1.5, list: many('minor_cut', 6) });      // comes next
+  //   this.addWave({ gap: 1.5, list: swim('minor_cut', 6) }, 5);   // becomes wave 5
+  addWave(wave, number = this.waveNumber + 1) {
+    // The new wave can also go at the very end, one place after the last wave
+    const goodPlace = this.isUpcomingWave(number) || number === this.waves.length + 1;
+    if (this.gameOver || !goodPlace || wave.list.length === 0) return false;
+    // splice(where, how many to take out, what to put in). Lists count from 0,
+    // so wave 5 is at place 4.
+    this.waves.splice(number - 1, 0, copyWave(wave));
+    return true;
+  }
+
+  // Change a wave that is still to come. Give only the parts you want to change:
+  //   this.changeWave(4, { gap: 0.8 });          // casualties come closer together
+  //   this.changeWave(4, { countdown: 15 });     // delay: a longer wait before it starts
+  //   this.changeWave(4, { list: [...this.waves[3].list, 'stretcher_case'] });   // one more casualty
+  changeWave(number, changes) {
+    if (this.gameOver || !this.isUpcomingWave(number)) return false;
+    // Start with the old wave, then put the changes on top
+    const changed = copyWave({ ...this.waves[number - 1], ...changes });
+    if (changed.list.length === 0) return false;   // to get rid of a wave, use removeWave()
+    this.waves[number - 1] = changed;
+    return true;
+  }
+
+  // Take out a wave that is still to come. Later waves move forward by one.
+  removeWave(number) {
+    if (this.gameOver || !this.isUpcomingWave(number)) return false;
+    this.waves.splice(number - 1, 1);
+    return true;
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 11: map-wide factors
+  //
+  //  There are two ways to use them. Nothing in the game does so yet.
+  //  1. Until further notice, such as a staff motivation bonus:
+  //       this.setFactor('healingPower', 1.2);    // 20% more healing from now on
+  //       this.setFactor('healingPower', 1);      // back to normal
+  //  2. For one wave only, such as fog or a tired team. Put it in the wave:
+  //       this.addWave({ gap: 1.5, list: many('minor_cut', 6),
+  //                      factors: { treatmentSpeed: 0.8, healingPower: 0.9 } });
+  //     It begins with that wave's countdown and ends when the next wave's begins.
+  //  If both are in use they multiply: a 1.2 bonus in a 0.5 wave gives 0.6.
+  // ---------------------------------------------------------
+
+  // Set a factor until it is changed again. Gives back true if it worked, or
+  // false if there is no factor with that name or the number is not above 0.
+  setFactor(name, value) {
+    if (!Object.hasOwn(START_FACTORS, name) || !Number.isFinite(value) || value <= 0) return false;
+    this.factors[name] = value;
+    return true;
+  }
+
+  // The number to multiply by right now: the lasting factor times this wave's factor
+  factor(name) {
+    const wave = this.waves[this.waveNumber - 1];
+    // "?." means "if there are any factors, look inside; if not, don't complain"
+    const forThisWave = wave.factors?.[name] ?? 1;
+    return this.factors[name] * forThisWave;
+  }
+
+  // Called every frame: send out the next casualty when it's time
+  updateWave(seconds) {
+    this.spawnTimer -= seconds;
+    if (this.spawnQueue.length > 0 && this.spawnTimer <= 0) {
+      this.waveStarted = true;
+      this.spawnCasualty(this.spawnQueue.shift());   // take the first one off the list
+      this.spawnTimer = this.spawnGap;
+    }
+
+    // Wave over? (nobody left to come and nobody left walking)
+    if (this.spawnQueue.length === 0 && this.casualties.length === 0) {
+      if (this.waveNumber < this.waves.length) {
+        this.startNextWave();
+      } else {
+        this.endGame(true);   // all waves cleared: you win!
+      }
+    }
+    this.updatePanel();
+  }
+
+  // Win or lose: freeze the game and show a big message with two buttons
+  endGame(won) {
+    this.gameOver = true;
+    this.closeTargetMenu();
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+    const words = won ? 'All waves cleared!' : 'ED overwhelmed';
+    const colour = won ? 0x1b5e20 : 0xb71c1c;
+    const cx = this.mapWidth / 2, cy = this.mapHeight / 2;
+    this.add.rectangle(cx, cy, 560, 260, colour, 0.95).setDepth(30).setInteractive();
+    this.add.text(cx, cy - 70, words, {
+      fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffffff',
+    }).setOrigin(0.5).setDepth(31);
+    const again = makeButton(this, cx - 130, cy + 50, 230, 70, 'Play again', 32);
+    const choose = makeButton(this, cx + 130, cy + 50, 230, 70, 'Choose map', 32);
+    again.on('pointerdown', () => this.scene.restart({ mapKey: this.mapKey }));
+    choose.on('pointerdown', () => this.scene.start('ChooseMapScene'));
+  }
+
+  // ---------------------------------------------------------
+  //  Casualties
+  // ---------------------------------------------------------
+
+  // Make one new casualty at the start of a route.
+  // "entry" is a type like 'minor_cut' (land, route 0),
+  // or { type, route } for someone from the water (see swim()).
+  spawnCasualty(entry) {
+    const type = typeof entry === 'string' ? entry : entry.type;
+    const routeIndex = typeof entry === 'string' ? 0 : (entry.route || 0);   // no route means route 0
+    const info = CASUALTY_TYPES[type];
+    const route = this.map.routes[routeIndex];
+    const start = tileCentre(route[0]);
+    const casualty = this.add.image(start.x, start.y, type);
+    casualty.type = type;
+    casualty.route = route;
+    casualty.routeLength = routeLength(route);
+    casualty.speed = info.speed;
+    casualty.maxHealthNeeded = info.healthNeeded;
+    casualty.healthNeeded = info.healthNeeded;   // treatment still needed
+    casualty.reward = info.reward;
+    casualty.leak = info.leak;
+    casualty.untreatedFor = 0;   // seconds since a tower last treated them
+    casualty.nextPoint = 1;      // which corner they are heading for next
+    casualty.age = 0;            // how long they have been walking (for the wobble)
+    casualty.travelled = 0;      // how far along their route
+    casualty.swimmer = this.map.routes.length > 1 && this.map.entrances[routeIndex] === 'WATER';   // PART B: gets a blue ring
+    this.casualties.push(casualty);
+  }
+
+  // Move one casualty a little way along their route
+  walk(casualty, seconds) {
+    const target = tileCentre(casualty.route[casualty.nextPoint]);
+
+    // How far is it to the next corner?
+    const dx = target.x - casualty.x;
+    const dy = target.y - casualty.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    // How far we can walk this frame (STEP 11: walkingSpeed is normally 1)
+    const step = casualty.speed * this.factor('walkingSpeed') * seconds;
+
+    if (distance <= step) {
+      // Close enough: jump onto the corner and aim for the next one
+      casualty.x = target.x;
+      casualty.y = target.y;
+      casualty.nextPoint++;
+      if (casualty.nextPoint >= casualty.route.length) {
+        casualty.reachedED = true;   // they made it to the ED
+      }
+    } else {
+      // Walk a little way towards the corner
+      casualty.x += (dx / distance) * step;
+      casualty.y += (dy / distance) * step;
+    }
+    casualty.travelled += step;
+
+    // A small wobble so it looks like walking
+    casualty.age += seconds;
+    casualty.angle = Math.sin(casualty.age * 10) * 6;
+
+    // Leaking: serious cases get worse when nobody is treating them
+    casualty.untreatedFor += seconds;
+    if (casualty.leak > 0 && casualty.untreatedFor >= SECONDS_BEFORE_LEAK) {
+      casualty.healthNeeded = Math.min(
+        casualty.maxHealthNeeded,                          // never worse than when they arrived
+        casualty.healthNeeded + casualty.leak * seconds
+      );
+    }
+  }
+
+  // ---------------------------------------------------------
+  //  Building towers
+  // ---------------------------------------------------------
+
+  // Can the picked tower go on this tile? Gives back a reason if not.
+  whyNotBuild(col, row) {
+    const info = TOWER_TYPES[this.selectedTower];
+    const letter = this.grid[row][col];
+    if (!info.canBuildOn.includes(letter)) {
+      return info.name + ' cannot go on ' + GROUND_NAMES[letter];
+    }
+    if (this.towerAt(col, row)) {
+      return 'There is already a tower here';
+    }
+    if (this.carePoints < info.cost) {
+      return 'Not enough care points (' + info.name + ' costs ' + info.cost + ')';
+    }
+    return null;   // null means "no problem"
+  }
+
+  // The tower on this square, or undefined if there isn't one
+  towerAt(col, row) {
+    return this.towers.find(t => t.col === col && t.row === row);
+  }
+
+  // Which map square is under the pointer? (null if it's off the map)
+  squareUnder(pointer) {
+    const col = Math.floor(pointer.worldX / TILE);
+    const row = Math.floor(pointer.worldY / TILE);
+    if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) return null;
+    return { col, row };
+  }
+
+  // The preview follows the pointer: green if you can build there, red if not
+  updatePreview(pointer, overUI) {
+    const square = this.squareUnder(pointer);
+    // STEP 8: no preview while choosing a targeting mode, or over a placed tower
+    if (this.gameOver || !square || overUI.length > 0 ||
+        this.openTower || this.towerAt(square.col, square.row)) {
+      this.previewCircle.setVisible(false);
+      this.previewImage.setVisible(false);
+      return;
+    }
+    const info = TOWER_TYPES[this.selectedTower];
+    const pos = tileCentre([square.col, square.row]);
+    const colour = this.whyNotBuild(square.col, square.row) ? 0xe53935 : 0x43a047;   // red or green
+    this.previewCircle.setPosition(pos.x, pos.y).setRadius(info.range)
+      .setFillStyle(colour, 0.2).setStrokeStyle(3, colour, 0.9).setVisible(true);
+    this.previewImage.setTexture(this.selectedTower).setPosition(pos.x, pos.y).setVisible(true);
+  }
+
+  // Show a message for 1.5 seconds
+  // (isHint = true shows it in dark grey instead of red, for helpful tips)
+  showMessage(words, isHint = false, milliseconds = 1500) {
+    this.messageText.setText(words).setVisible(true);
+    this.messageText.setBackgroundColor(isHint ? '#000000cc' : '#b71c1cdd');
+    if (this.messageTimer) this.messageTimer.remove();
+    this.messageTimer = this.time.delayedCall(milliseconds, () => this.messageText.setVisible(false));
+  }
+
+  // The player tapped somewhere
+  handleTap(pointer, overUI) {
+    // After winning or losing, only the two buttons do anything
+    if (this.gameOver) return;
+
+    // Taps on the panel are not for building
+    if (overUI.length > 0) return;
+
+    const square = this.squareUnder(pointer);
+    if (!square) return;
+    const { col, row } = square;
+
+    // STEP 8: tapping a placed tower opens its targeting menu.
+    // If a menu is already open, tapping anywhere else on the map just closes it.
+    const tapped = this.towerAt(col, row);
+    if (tapped && tapped !== this.openTower) {
+      this.openTargetMenu(tapped);
+      return;
+    }
+    if (this.openTower) {
+      this.closeTargetMenu();
+      return;
+    }
+
+    // Can we build the picked tower here?
+    const problem = this.whyNotBuild(col, row);
+
+    // STEP 7: on a touch screen there is no hovering, so the first tap
+    // on a square only shows the preview. A second tap on the same square builds.
+    if (pointer.wasTouch) {
+      const sameSquare = this.pendingTile && this.pendingTile.col === col && this.pendingTile.row === row;
+      if (!sameSquare || problem) {
+        this.pendingTile = problem ? null : { col, row };
+        this.updatePreview(pointer, overUI);
+        if (problem) this.showMessage(problem);
+        else this.showMessage('Tap again to build', true);
+        return;
+      }
+    }
+    this.pendingTile = null;
+
+    if (problem) {
+      this.showMessage(problem);
+      return;
+    }
+
+    // All good: build it
+    this.buildTower(this.selectedTower, col, row);
+
+    // Hide the preview now the tower is built, so only its white range circle shows.
+    // (With a mouse, the preview comes back as soon as you move.)
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+  }
+
+  // STEP 12: pay for a tower and put it on the map. Gives back the new tower.
+  // It does not check whether the tower is allowed there: whyNotBuild() does that first.
+  buildTower(type, col, row) {
+    // "{ ...a }" makes a copy. Each tower gets its own copy of the numbers, so
+    // changing one tower later (an upgrade) won't change the others of its type.
+    const info = { ...TOWER_TYPES[type] };
+    this.carePoints -= info.cost;
+    this.updatePanel();
+
+    const pos = tileCentre([col, row]);
+    // A faint circle showing how far this tower reaches
+    const rangeCircle = this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
+      .setStrokeStyle(2, 0xffffff, 0.35);
+    const tower = this.add.image(pos.x, pos.y, type);
+    tower.towerType = type;       // which kind it is, such as 'tent_simple'
+    tower.info = info;            // its own range, treatment and speed
+    tower.pointsPaid = info.cost; // care points spent on it so far (for a refund later)
+    tower.level = 1;              // STEP 14: goes up by 1 with each upgrade
+    tower.rangeCircle = rangeCircle;
+    tower.targetMode = START_TARGET_MODE;   // STEP 8: who it treats first
+    tower.col = col;
+    tower.row = row;
+    tower.cooldown = 0;   // seconds until it can treat again
+    this.towers.push(tower);
+    return tower;
+  }
+
+  // STEP 13: take a tower off the map. It does not give any care
+  // points back: tapSell() does that.
+  // Gives back true if it worked, or false if the tower is not on the map.
+  removeTower(tower) {
+    if (!this.towers.includes(tower)) return false;
+    if (this.openTower === tower) this.closeTargetMenu();   // its menu can't stay open
+    // Keep every tower except this one. Its square is then free to build on again.
+    this.towers = this.towers.filter(t => t !== tower);
+    // Stop drawing its treatment beam
+    for (const casualty of this.casualties) {
+      if (casualty.beamFrom === tower) casualty.beamTime = 0;
+    }
+    // destroy() takes a picture off the screen for good
+    tower.rangeCircle.destroy();
+    tower.destroy();
+    return true;
+  }
+
+  // STEP 14: pay to make one tower better. The Upgrade button uses this.
+  // Give the cost, and the new value of each number you want to change:
+  //   this.upgradeTower(tower, 40, { range: 180 });
+  //   this.upgradeTower(tower, 60, { healPerHit: 20, secondsPerHit: 0.4 });
+  // Gives back true if it worked, or false (and changes nothing) if the tower is not
+  // on the map, there are not enough care points, or a number is not a sensible one.
+  upgradeTower(tower, cost, changes) {
+    if (!this.towers.includes(tower)) return false;
+    if (!Number.isFinite(cost) || cost < 0 || this.carePoints < cost) return false;
+    const canChange = ['range', 'healPerHit', 'secondsPerHit'];
+    const names = Object.keys(changes);
+    const allGood = names.every(name =>
+      canChange.includes(name) && Number.isFinite(changes[name]) && changes[name] > 0);
+    if (names.length === 0 || !allGood) return false;
+
+    this.carePoints -= cost;
+    tower.pointsPaid += cost;
+    tower.level++;
+    Object.assign(tower.info, changes);             // copy the new numbers over the old ones
+    tower.rangeCircle.setRadius(tower.info.range);  // the circle must match the new range
+    this.updatePanel();
+    return true;
+  }
+
+  // A tower picks someone in range and treats them
+  updateTower(tower, seconds) {
+    // STEP 11: treatmentSpeed is normally 1. At 2, the wait passes twice as quickly.
+    tower.cooldown -= seconds * this.factor('treatmentSpeed');
+    if (tower.cooldown > 0) return;   // still busy, try again next frame
+
+    // Find everyone within range who still needs treatment
+    const inRange = this.casualties.filter(c =>
+      !c.healed &&
+      distanceToTower(tower, c) <= tower.info.range
+    );
+    if (inRange.length === 0) return;      // nobody to treat
+
+    // STEP 8: the tower's targeting mode decides who is treated
+    const patient = choosePatient(tower, inRange);
+    patient.healthNeeded -= tower.info.healPerHit * this.factor('healingPower');   // STEP 11
+    patient.untreatedFor = 0;   // the leak clock starts again
+    tower.cooldown = tower.info.secondsPerHit;
+
+    // Remember the beam for a moment so we can draw it
+    patient.beamTime = 0.15;
+    patient.beamFrom = tower;
+
+    if (patient.healthNeeded <= 0) {
+      patient.healed = true;
+      this.carePoints += patient.reward;   // earn care points
+      // A green "+" floats up where they were
+      const plus = this.add.text(patient.x, patient.y - 20, '+', {
+        fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#1a9e3a',
+      }).setOrigin(0.5).setDepth(11);
+      this.tweens.add({
+        targets: plus, y: plus.y - 40, alpha: 0, duration: 700,
+        onComplete: () => plus.destroy(),
+      });
+    }
+  }
+
+  // Draw health bars and treatment beams
+  drawOverlay(seconds) {
+    const g = this.overlay;
+    g.clear();
+    for (const c of this.casualties) {
+      // Green beam from the tower while being treated
+      if (c.beamTime > 0) {
+        c.beamTime -= seconds;
+        g.lineStyle(4, 0x1a9e3a, 0.9);
+        g.lineBetween(c.beamFrom.x, c.beamFrom.y, c.x, c.y);
+      }
+      // PART B: a blue ring round anyone who came in from the water
+      if (c.swimmer) {
+        g.lineStyle(3, 0x1e88e5, 0.9);
+        g.strokeCircle(c.x, c.y, 26);
+      }
+      // Health bar: dark background, red part = treatment still needed
+      const width = 40;
+      const left = c.x - width / 2;
+      const top = c.y - 34;
+      g.fillStyle(0x222222, 0.8);
+      g.fillRect(left, top, width, 6);
+      g.fillStyle(0xe53935, 1);
+      g.fillRect(left, top, width * (c.healthNeeded / c.maxHealthNeeded), 6);
+    }
+  }
+
+  // ---------------------------------------------------------
+  //  update(): Phaser runs this about 60 times a second.
+  //  "delta" is how many milliseconds have passed since the last time.
+  // ---------------------------------------------------------
+  update(time, delta) {
+    if (this.gameOver) return;   // everything stops when the game ends
+    const seconds = delta / 1000;
+
+    // 1. Everyone walks
+    for (const casualty of this.casualties) {
+      this.walk(casualty, seconds);
+    }
+
+    // 2. Every tower gets a turn to treat someone
+    for (const tower of this.towers) {
+      this.updateTower(tower, seconds);
+    }
+
+    // 3. Anyone who reached the ED uses up ED capacity:
+    //    as much as the treatment they still need
+    for (const casualty of this.casualties) {
+      if (casualty.reachedED) {
+        this.edCapacity -= Math.round(casualty.healthNeeded);   // whole numbers only
+        this.cameras.main.shake(150, 0.004);   // a little shake so you notice
+      }
+    }
+
+    // 4. Remove anyone who reached the ED or was fully treated
+    for (const casualty of this.casualties) {
+      if (casualty.reachedED || casualty.healed) casualty.destroy();
+    }
+    this.casualties = this.casualties.filter(c => !c.reachedED && !c.healed);
+
+    // 5. Draw the bars and beams on top
+    this.drawOverlay(seconds);
+
+    // 6. Lost?
+    if (this.edCapacity <= 0) {
+      this.updatePanel();
+      this.endGame(false);
+      return;
+    }
+
+    // 7. Send out the next casualty, start the next wave, or win
+    this.updateWave(seconds);
+  }
+}
+
+// The game settings
+const config = {
+  type: Phaser.AUTO,                  // let Phaser pick the best way to draw
+  width: MENU_WIDTH,                  // each map then sets its own size
+  height: MENU_HEIGHT,
+  backgroundColor: '#000000',
+  scale: {
+    mode: Phaser.Scale.FIT,               // shrink or grow to fit the screen
+    autoCenter: Phaser.Scale.CENTER_BOTH, // keep it in the middle
+    fullscreenTarget: document.documentElement, // full screen shows the whole page
+  },
+  scene: [ChooseMapScene, MapScene],      // the first one listed starts first
+};
+
+// Start the game!
+// (Saved as window.game so we can peek at it from the browser's developer tools.)
+window.game = new Phaser.Game(config);
+
+// In full screen, ask the phone to stay sideways. Computers and some phones
+// refuse, which does no harm, so we ignore the refusal.
+window.game.scale.on('enterfullscreen', () => {
+  if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('landscape').catch(() => {});
+  }
+});
