@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>ED Defence prototype</title>
+  <title>ED Defence: Protect your A&amp;E Dept!</title>
+  <!-- On an iPhone, this lets the game fill the screen when it is opened from the Home Screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <style>
     /* Black background, no margins, so the game fills the screen */
     html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
@@ -25,7 +27,8 @@
 </head>
 <body>
   <div id="turn-sideways">Please turn your phone sideways to play</div>
-  <!-- Our own game code -->
+  <!-- The words of the intro, instructions and tutorials, then our own game code -->
+  <script src="words.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

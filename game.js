@@ -20,6 +20,8 @@
 //  STEP 16: clearer ground: boulders mark the narrow squares, and sand can be rough too
 //  STEP 17: an on/off switch for selling and upgrading
 //  STEP 18: hard modes, chosen on the start screen: Remote Medic and Working Hours Directive
+//  STEP 19: a pause button, an intro, a "How to play" card and three tutorials.
+//           Their words are in words.js, which index.html loads before this file.
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -32,6 +34,9 @@
 // The test copy (test/index.html) sets window.TEST_COPY, which turns it on there.
 // To turn it on everywhere, change this line to: const SELLING_AND_UPGRADES_ON = true;
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
+
+// STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
+const VERSION = 'v0.3 test 1';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -350,21 +355,21 @@ const TEA_BREAKS = { work: 20, rest: 5 };   // change these two numbers to adjus
 const MODES = {
   normal: {
     name: 'Normal',
-    summary: 'Place units whenever you like.',
+    summary: 'Place towers whenever you like.',
   },
 
   remote_medic: {
     name: 'Remote Medic',
-    summary: 'No placing units during a wave, so plan ahead.',
+    summary: 'No placing towers during a wave, so plan ahead.',
     placeBetweenWavesOnly: true,
     intro: {
       picture: 'cycle_responder',
       title: 'Remote Medic',
       words: 'You are a long way from anywhere, and nobody is coming to help. ' +
              'What you bring is what you have got.\n\n' +
-             '•  Place units only between waves.\n' +
+             '•  Place towers only between waves.\n' +
              '•  Take as long as you like, then tap Start wave.\n' +
-             '•  During a wave you can still tap a unit to choose who it treats first.',
+             '•  During a wave you can still tap a tower to choose who it treats first.',
     },
     wonWords: 'Remote Medic: you brought just enough.',
     lostWords: 'Remote Medic: next time, pack more plasters.',
@@ -372,7 +377,7 @@ const MODES = {
 
   working_hours: {
     name: 'Working Hours Directive',
-    summary: 'An inspector makes every unit stop for tea. No exceptions.',
+    summary: 'An inspector makes every tower stop for tea. No exceptions.',
     breaks: TEA_BREAKS,
     noSelling: true,
     intro: {
@@ -380,7 +385,7 @@ const MODES = {
       title: 'Working Hours Directive',
       words: '“Good morning. Inspector Crumpet, Department of Tea Breaks. ' +
              'Somebody is having a cardiac arrest? How unfortunate. The kettle is on.”\n\n' +
-             '•  Every unit works for ' + TEA_BREAKS.work + ' seconds, then stops for ' +
+             '•  Every tower works for ' + TEA_BREAKS.work + ' seconds, then stops for ' +
                 TEA_BREAKS.rest + ' seconds, whatever is happening.\n' +
              '•  Its clock starts when you place it. The small dial shows the time left.\n' +
              '•  You can\'t move a break, so don\'t let everyone stop at once.',
@@ -390,7 +395,7 @@ const MODES = {
   },
 };
 
-// What the inspector says when a unit stops for tea with a cardiac arrest in range
+// What the inspector says when a tower stops for tea with a cardiac arrest in range
 const INSPECTOR_REMARKS = [
   '“Cardiac arrest? Tea first.”',
   '“Put the defibrillator down. Break time.”',
@@ -468,6 +473,166 @@ const TOWER_TYPES = {
   },
 };
 
+// -------------------------------------------------------------
+//  STEP 19: the tutorials. They are maps like the ones above, with a few extras:
+//   words:       which part of words.js holds this tutorial's messages
+//   startPoints: care points at the start
+//   towers:      which towers are in the side panel
+//   startTower:  which one is picked at first
+//   steps:       what happens, one step at a time
+//
+//  The bottom two rows are left empty, because the messages go there.
+//
+//  Each step can have:
+//   say:       the message to show (its name in words.js)
+//   button:    the words on the button that ends the step
+//   until:     or a check that ends the step by itself, as soon as it gives back true
+//   startWave: true = send in the next wave when this step begins
+//   run:       true = casualties walk during this step. Otherwise the game stands still.
+//   point:     what flashes: { squares } or { panel } (see tutorialTargets)
+//   build:     which tower the player may build: a type, or 'any'
+//   squares:   the only squares they may build it on (leave out for anywhere)
+//   tapTowers: true = the player may tap a placed tower to open its menu
+// -------------------------------------------------------------
+
+// Checks for "until". Each one makes a function that looks at the game and says yes or no.
+const towersBuilt = count => game => game.towers.length >= count;
+const waveCleared = number => game => game.waveNumber > number;
+const towerPicked = type => game => game.selectedTower === type;
+
+const TUTORIALS = {
+  basic: {
+    name: WORDS.basic.name,
+    words: WORDS.basic,
+    startPoints: 100,
+    towers: ['tent_simple'],
+    startTower: 'tent_simple',
+    grid: [
+      '..B...........B.',
+      'PPPPPPPP........',
+      '.......P....B...',
+      '.B.....P........',
+      '.......P......HH',
+      '...B...PPPPPPPHH',
+      '..............HH',
+      '................',
+      '................',
+    ],
+    routes: [[[-1, 1], [7, 1], [7, 5], [14, 5]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 4 },
+    blocks: [],
+    waves: [
+      { gap: 2.0, list: many('minor_cut', 3) },
+      { gap: 1.2, list: many('minor_cut', 10) },
+    ],
+    steps: [
+      { say: 'welcome', button: WORDS.next, point: { squares: [[14, 4, 2, 3]] } },
+      { say: 'tapSquare', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] },
+        until: game => game.pendingTile || game.towers.length > 0 },
+      { say: 'tapAgain', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] }, until: towersBuilt(1) },
+      { say: 'carePoints', button: WORDS.next, point: { panel: 'care' } },
+      { say: 'firstWave', startWave: true, run: true, until: game => game.carePoints > 50 },
+      { say: 'earned', button: WORDS.next, point: { panel: 'care' } },
+      { say: 'keepWatching', run: true, until: waveCleared(1) },
+      { say: 'edCapacity', button: WORDS.next, point: { panel: 'ed' } },
+      { say: 'secondTent', build: 'tent_simple', squares: [[8, 4]], point: { squares: [[8, 4]] }, until: towersBuilt(2) },
+      { say: 'lastWave', startWave: true, run: true },
+    ],
+  },
+
+  intermediate: {
+    name: WORDS.intermediate.name,
+    words: WORDS.intermediate,
+    startPoints: 130,
+    towers: ['cycle_responder', 'tent_simple', 'rrv_car'],
+    startTower: 'tent_simple',
+    grid: [
+      'BBBBBBBBBBBB..B.',
+      'BBBBBBBBBBB...HH',
+      'PPPPPPBBBBPPPPHH',
+      'BBBBNPRRRRP...HH',
+      'BB.BNPRRRRP.....',
+      'BBBBBPPPPPP...B.',
+      'BBBBBBBBBBBB....',
+      '................',
+      '................',
+    ],
+    routes: [[[-1, 2], [5, 2], [5, 5], [10, 5], [10, 2], [14, 2]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 1 },
+    blocks: [],
+    waves: [
+      { gap: 2.2, list: [...many('minor_cut', 4), ...many('sprain_or_faint', 2)] },
+      { gap: 2.2, list: [...many('minor_cut', 4), ...many('walking_wounded', 4)] },
+      { gap: 1.6, list: [...many('minor_cut', 6), ...many('walking_wounded', 5), ...many('sprain_or_faint', 3)] },
+    ],
+    steps: [
+      { say: 'welcome', button: WORDS.next },
+      { say: 'pickCycle', point: { panel: 'cycle_responder' }, until: towerPicked('cycle_responder') },
+      { say: 'narrow', build: 'cycle_responder', squares: [[4, 3], [4, 4]],
+        point: { squares: [[4, 3], [4, 4]] }, until: towersBuilt(2) },
+      { say: 'firstWave', startWave: true, run: true, until: waveCleared(1) },
+      { say: 'pickRrv', point: { panel: 'rrv_car' }, until: towerPicked('rrv_car') },
+      { say: 'rough', build: 'rrv_car', squares: [[6, 4], [9, 4]],
+        point: { squares: [[6, 4], [9, 4]] }, until: towersBuilt(3) },
+      { say: 'secondWave', startWave: true, run: true, until: waveCleared(2) },
+      { say: 'ownChoice', build: 'any', tapTowers: true, until: towersBuilt(4) },
+      { say: 'ready', build: 'any', tapTowers: true, button: WORDS.startLastWave },
+      { say: 'lastWave', startWave: true, run: true, build: 'any', tapTowers: true },
+    ],
+  },
+
+  advanced: {
+    name: WORDS.advanced.name,
+    words: WORDS.advanced,
+    startPoints: 200,
+    towers: Object.keys(TOWER_TYPES),
+    startTower: 'tent_simple',
+    grid: [
+      'B...........BBBB',
+      'PPPPPPPPPPP.BBBB',
+      '..........P.....',
+      '...PPPPPPPP...B.',
+      '.B.P..........HH',
+      '...PPPPPPPPPPPHH',
+      '..............HH',
+      '................',
+      '................',
+    ],
+    routes: [[[-1, 1], [10, 1], [10, 3], [3, 3], [3, 5], [14, 5]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 4 },
+    blocks: [[12, 0, 4, 2, 'building']],
+    waves: [
+      { gap: 1.6, list: [...many('minor_cut', 3), 'stretcher_case', ...many('minor_cut', 5)] },
+      // This wave goes best with the ambulance on Weakest and the tent on First
+      { gap: 0.8, list: [...many('minor_cut', 5), ...many('stretcher_case', 2), ...many('sprain_or_faint', 4),
+                         ...many('minor_cut', 6)] },
+      { gap: 1.3, list: [...many('walking_wounded', 6), 'stretcher_case', ...many('sprain_or_faint', 4), 'stretcher_case',
+                         ...many('minor_cut', 8)] },
+    ],
+    steps: [
+      { say: 'welcome', button: WORDS.next, point: { panel: 'care' } },
+      { say: 'pickAmbulance', point: { panel: 'ambulance' }, until: towerPicked('ambulance') },
+      { say: 'buildAmbulance', build: 'ambulance', squares: [[8, 2]], point: { squares: [[8, 2]] },
+        until: towersBuilt(1) },
+      { say: 'firstWave', startWave: true, run: true, until: waveCleared(1) },
+      { say: 'pickTent', point: { panel: 'tent_simple' }, until: towerPicked('tent_simple') },
+      { say: 'buildTent', build: 'tent_simple', squares: [[8, 4]], point: { squares: [[8, 4]] }, until: towersBuilt(2) },
+      { say: 'tapTower', tapTowers: true, point: { panel: 'firstTower' }, until: game => game.openTower === game.towers[0] },
+      { say: 'chooseWeakest', tapTowers: true, point: { panel: 'weakest' },
+        until: game => game.towers[0].targetMode === 'weakest' },
+      { say: 'tapDone', tapTowers: true, point: { panel: 'done' }, until: game => game.openTower === null },
+      { say: 'secondWave', startWave: true, run: true, until: waveCleared(2) },
+      { say: 'tradeOff', button: WORDS.next },
+      { say: 'ownChoice', build: 'any', tapTowers: true, until: towersBuilt(3) },
+      { say: 'ready', build: 'any', tapTowers: true, button: WORDS.startLastWave },
+      { say: 'lastWave', startWave: true, run: true, build: 'any', tapTowers: true },
+    ],
+  },
+};
+
+// Every map the game can open, tutorials included
+const ALL_MAPS = { ...MAPS, ...TUTORIALS };
+
 // STEP 15: selling a tower gives back this percentage of everything paid for it,
 // upgrades included
 const REFUND_PERCENT = 60;
@@ -534,10 +699,10 @@ function routeLength(route) {
 }
 
 // A button: a dark box with words on it. Returns the box so we can listen for taps.
-function makeButton(scene, x, y, width, height, words, depth) {
+function makeButton(scene, x, y, width, height, words, depth, fontSize = 26) {
   const box = scene.add.rectangle(x, y, width, height, 0x1b3a2a, 0.95)
     .setStrokeStyle(3, 0xffffff, 0.8).setDepth(depth).setInteractive();
-  scene.add.text(x, y, words, { fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#ffffff', align: 'center' })
+  scene.add.text(x, y, words, { fontFamily: FONT, fontSize: fontSize + 'px', fontStyle: 'bold', color: '#ffffff', align: 'center' })
     .setOrigin(0.5).setDepth(depth + 1);
   return box;
 }
@@ -588,6 +753,59 @@ function makeFullScreenButton(scene, x, y, width, height, depth, withWords) {
   });
 }
 
+// STEP 19: a card in the middle of the screen, with everything behind it darkened.
+// draw() adds what goes on the card, placed around (0, 0), the middle of the card.
+// Gives back a container: call destroy() on it to close the card.
+function openCard(scene, width, height, draw) {
+  const alreadyThere = scene.children.list.length;   // how many things are on screen so far
+  // The dark sheet covers the whole screen and catches taps, so nothing behind it can be pressed
+  scene.add.rectangle(0, 0, 4000, 4000, 0x000000, 0.6).setInteractive();
+  scene.add.rectangle(0, 0, width, height, 0x1e2a24).setStrokeStyle(4, 0xffffff, 0.9);
+  draw();
+  // Gather it all into one container, in the middle of the screen
+  const parts = scene.children.list.slice(alreadyThere);
+  const screen = scene.scale.gameSize;
+  return scene.add.container(screen.width / 2, screen.height / 2, parts)
+    .setScale(screen.height / MENU_HEIGHT).setDepth(40);   // bigger maps need a bigger card
+}
+
+// Text styles for cards
+const CARD_TITLE = { fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#ffd54f' };
+const CARD_WORDS = { fontFamily: FONT, fontSize: '21px', color: '#ffffff', lineSpacing: 6 };
+
+// STEP 19: the "How to play" card, opened from the start screen or the pause card
+function openHowToPlay(scene) {
+  const words = WORDS.howToPlay;
+  const card = openCard(scene, 1180, 556, () => {
+    scene.add.text(-565, -264, words.title, CARD_TITLE);
+
+    // Left: the rules, one under the other
+    const small = { ...CARD_WORDS, fontSize: '20px', lineSpacing: 3, wordWrap: { width: 545 } };
+    let y = -208;
+    words.rules.forEach((rule, i) => {
+      scene.add.text(-565, y, (i + 1) + '.', { ...small, fontStyle: 'bold', color: '#ffd54f' });
+      y += scene.add.text(-537, y, rule, small).height + 13;
+    });
+
+    // Right: the casualties, then the ground
+    const left = 45;
+    const heading = { ...small, fontStyle: 'bold', color: '#ffd54f' };
+    scene.add.text(left, -254, words.casualtiesTitle, heading);
+    Object.keys(CASUALTY_TYPES).forEach((type, i) => scene.add.image(left + 32 + i * 84, -190, type));
+    scene.add.text(left, -148, words.casualtiesNote, { ...small, wordWrap: { width: 520 } });
+
+    scene.add.text(left, -82, words.groundTitle, heading);
+    [['grass', words.grass], ['rough_earth', words.rough], ['narrow_earth_corners', words.narrow]].forEach(([picture, text], i) => {
+      const middle = -20 + i * 68;
+      scene.add.image(left + 32, middle, picture).setDisplaySize(60, 60);
+      scene.add.text(left + 78, middle, text, { ...small, wordWrap: { width: 440 } }).setOrigin(0, 0.5);
+    });
+
+    makeButton(scene, 0, 232, 260, 62, WORDS.close, 1).on('pointerdown', () => card.destroy());
+  });
+  return card;
+}
+
 // Pictures both scenes need
 function loadPictures(scene) {
   scene.load.image('grass', 'assets/towerDefense_tile119.png');
@@ -624,15 +842,42 @@ class ChooseMapScene extends Phaser.Scene {
     const width = MENU_WIDTH;
     this.scale.setGameSize(MENU_WIDTH, MENU_HEIGHT);   // the last map may have been a different size
     this.add.rectangle(0, 0, width, MENU_HEIGHT, 0x2e7d4f).setOrigin(0, 0);
-    this.add.text(width / 2, 42, 'Choose a mode, then a map', {
-      fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#ffffff',
-    }).setOrigin(0.5);
+
+    // STEP 19: the game's name, and the version in the corner
+    const title = this.add.text(36, 16, WORDS.gameName, {
+      fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffffff',
+    });
+    this.add.text(36 + title.width + 20, 32, WORDS.tagline, { fontFamily: FONT, fontSize: '26px', color: '#ffd54f' });
+    this.add.text(width - 36, 34, VERSION, { fontFamily: FONT, fontSize: '18px', color: '#cfe3d6' }).setOrigin(1, 0);
+
+    const heading = (y, words) => this.add.text(36, y, words, {
+      fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff',
+    });
+
+    // STEP 19: the tutorials always use the normal mode
+    heading(80, WORDS.startScreen.tutorials);
+    Object.keys(TUTORIALS).forEach((key, i) => {
+      const box = makeButton(this, width / 2 + (i - 1) * 392, 146, 376, 64, TUTORIALS[key].name, 1);
+      box.setFillStyle(0x1565c0);
+      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
+    });
+
+    // One button per map, side by side
+    heading(194, WORDS.startScreen.maps);
+    let modeKey = this.registry.get('modeKey') || 'normal';
+    const keys = Object.keys(MAPS);
+    keys.forEach((key, i) => {
+      const map = MAPS[key];
+      const x = width / 2 + (i - (keys.length - 1) / 2) * 234;
+      const box = makeButton(this, x, 268, 220, 84, map.name + '\n' + map.waves.length + ' waves', 1, 22);
+      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key, modeKey }));
+    });
 
     // STEP 18: one button per mode. The registry is Phaser's shared notebook: it keeps
     // the chosen mode while we go to a map and back.
-    let modeKey = this.registry.get('modeKey') || 'normal';
+    heading(328, WORDS.startScreen.modes);
     const modeButtons = {};
-    const summary = this.add.text(width / 2, 158, '', { fontFamily: FONT, fontSize: '22px', color: '#ffffff' })
+    const summary = this.add.text(width / 2, 446, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
       .setOrigin(0.5);
     // Outline the chosen mode in yellow and show its summary
     const pickMode = key => {
@@ -645,23 +890,42 @@ class ChooseMapScene extends Phaser.Scene {
       summary.setText(MODES[key].summary);
     };
     Object.keys(MODES).forEach((key, i) => {
-      const x = width / 2 + (i - 1) * 380;
-      modeButtons[key] = makeButton(this, x, 105, 350, 64, MODES[key].name, 1);
+      const x = width / 2 + (i - 1) * 392;
+      modeButtons[key] = makeButton(this, x, 395, 376, 58, MODES[key].name, 1, 24);
       modeButtons[key].on('pointerdown', () => pickMode(key));
     });
     pickMode(modeKey);
 
-    // One button per map, in three columns
-    const keys = Object.keys(MAPS);
-    keys.forEach((key, i) => {
-      const map = MAPS[key];
-      const x = width / 2 + (i % 3 - 1) * 380;
-      const y = 240 + Math.floor(i / 3) * 120;
-      const box = makeButton(this, x, y, 350, 100, map.name + '\n' + map.waves.length + ' waves', 1);
-      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key, modeKey }));
-    });
+    makeButton(this, width / 2 - 392, 518, 376, 72, WORDS.howToPlay.title, 1)
+      .on('pointerdown', () => openHowToPlay(this));
+    makeFullScreenButton(this, width / 2 + 392, 518, 376, 72, 1, true);
 
-    makeFullScreenButton(this, width / 2, 500, 380, 80, 1, true);
+    // STEP 19: the intro, only the first time this screen appears
+    if (!this.registry.get('introSeen')) this.openIntro(0);
+  }
+
+  // STEP 19: show one card of the intro. Its button opens the next one.
+  openIntro(number) {
+    this.registry.set('introSeen', true);
+    const intro = WORDS.intro[number];
+    const isLast = number === WORDS.intro.length - 1;
+    const pictures = [
+      ['minor_cut', 'sprain_or_faint', 'walking_wounded', 'stretcher_case', 'cardiac_arrest'],
+      ['cycle_responder', 'tent_simple', 'rrv_car', 'tent_marquee', 'ambulance'],
+    ][number];
+    const card = openCard(this, 900, 520, () => {
+      this.add.text(0, -222, WORDS.gameName + ': ' + WORDS.tagline, { ...CARD_WORDS, fontSize: '24px', fontStyle: 'bold' })
+        .setOrigin(0.5);
+      this.add.text(0, -172, intro.title, CARD_TITLE).setOrigin(0.5);
+      pictures.forEach((picture, i) => this.add.image((i - 2) * 100, -100, picture).setDisplaySize(76, 76));
+      this.add.text(-390, -46, intro.words, { ...CARD_WORDS, fontSize: '23px', wordWrap: { width: 780 } });
+      const next = makeButton(this, isLast ? 0 : 150, 208, 260, 66, isLast ? WORDS.letsGo : WORDS.next, 1);
+      next.on('pointerdown', () => {
+        card.destroy();
+        if (!isLast) this.openIntro(number + 1);
+      });
+      if (!isLast) makeButton(this, -150, 208, 260, 66, WORDS.skip, 1).on('pointerdown', () => card.destroy());
+    });
   }
 }
 
@@ -676,7 +940,7 @@ class MapScene extends Phaser.Scene {
   // init(): Phaser gives us the data passed to scene.start(), here the chosen map and mode
   init(data) {
     this.mapKey = data.mapKey || 'park';
-    this.map = MAPS[this.mapKey];
+    this.map = ALL_MAPS[this.mapKey];
     this.modeKey = data.modeKey || 'normal';   // STEP 18
     this.mode = MODES[this.modeKey];
     this.skipIntro = data.skipIntro === true;  // "Play again" doesn't repeat the intro
@@ -707,11 +971,12 @@ class MapScene extends Phaser.Scene {
     // Towers are built by tapping, so we start with none
     this.towers = [];
     this.casualties = [];
-    this.carePoints = START_CARE_POINTS;
+    this.carePoints = this.map.startPoints ?? START_CARE_POINTS;   // STEP 19: tutorials can set their own
     this.edCapacity = ED_CAPACITY;
 
     // PART A: the side panel with the numbers and the tower menu
-    this.selectedTower = 'tent_simple';
+    this.selectedTower = this.map.startTower || 'tent_simple';
+    this.pendingTile = null;
     this.createPanel();
 
     // STEP 6: the placement preview: a see-through tower and its range circle,
@@ -736,6 +1001,8 @@ class MapScene extends Phaser.Scene {
     // We wipe it and redraw it every frame.
     this.overlay = this.add.graphics().setDepth(10);
 
+    this.pauseCard = null;   // STEP 19
+
     // STEP 5: get ready for the first wave
     this.gameOver = false;
     this.waveNumber = 0;        // 0 means "before wave 1"
@@ -748,6 +1015,11 @@ class MapScene extends Phaser.Scene {
     // STEP 18: explain the mode first. The game waits until the card is closed.
     this.introOpen = false;
     if (this.mode.intro && !this.skipIntro) this.openIntro();
+
+    // STEP 19: begin the tutorial, if this map is one
+    this.step = null;
+    this.stepNumber = -1;
+    if (this.map.steps) this.startTutorial();
   }
 
   // ---------------------------------------------------------
@@ -756,32 +1028,142 @@ class MapScene extends Phaser.Scene {
   openIntro() {
     this.introOpen = true;
     const intro = this.mode.intro;
-    const alreadyThere = this.children.list.length;   // how many things are on screen so far
-
-    // Everything is placed around (0, 0), the middle of the card. The dark sheet behind it
-    // covers the whole screen and catches taps, so nothing behind the card can be pressed.
-    this.add.rectangle(0, 0, 4000, 4000, 0x000000, 0.6).setInteractive();
-    this.add.rectangle(0, 0, 860, 500, 0x1e2a24).setStrokeStyle(4, 0xffffff, 0.9);
-    this.add.image(-330, -150, intro.picture).setDisplaySize(130, 130);
-    this.add.text(-240, -205, intro.title, {
-      fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#ffd54f',
+    this.introCard = openCard(this, 860, 500, () => {
+      this.add.image(-330, -150, intro.picture).setDisplaySize(130, 130);
+      this.add.text(-240, -205, intro.title, CARD_TITLE);
+      this.add.text(-240, -148, intro.words, { ...CARD_WORDS, wordWrap: { width: 630 } });
+      makeButton(this, 0, 195, 300, 72, WORDS.letsGo, 1).on('pointerdown', () => this.closeIntro());
     });
-    this.add.text(-240, -148, intro.words, {
-      fontFamily: FONT, fontSize: '21px', color: '#ffffff', lineSpacing: 6, wordWrap: { width: 630 },
-    });
-    const start = makeButton(this, 0, 195, 300, 72, 'Let\'s go', 1);
-    start.on('pointerdown', () => this.closeIntro());
-
-    // Gather it all into one container, in the middle of the screen
-    const parts = this.children.list.slice(alreadyThere);
-    const middleX = (this.mapWidth + PANEL_WIDTH * this.panelScale) / 2;
-    this.introCard = this.add.container(middleX, this.mapHeight / 2, parts)
-      .setScale(this.panelScale).setDepth(40);
   }
 
   closeIntro() {
     this.introOpen = false;
     this.introCard.destroy();   // this destroys everything inside it too
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 19: pausing. update() does nothing while the pause card is open.
+  // ---------------------------------------------------------
+  openPause() {
+    if (this.gameOver || this.introOpen || this.pauseCard) return;
+    const words = WORDS.pause;
+    this.pauseCard = openCard(this, 460, 480, () => {
+      this.add.text(0, -196, words.title, CARD_TITLE).setOrigin(0.5);
+      this.add.text(0, -160, this.map.name + '  •  ' + VERSION, { ...CARD_WORDS, fontSize: '18px' }).setOrigin(0.5);
+      const button = (y, label, action) => makeButton(this, 0, y, 360, 72, label, 1).on('pointerdown', action);
+      button(-96, words.carryOn, () => this.closePause());
+      button(-8, words.howToPlay, () => openHowToPlay(this));   // opens on top of this card
+      button(80, words.startAgain, () => this.playAgain());
+      button(168, words.leave, () => this.scene.start('ChooseMapScene'));
+    });
+  }
+
+  closePause() {
+    this.pauseCard.destroy();
+    this.pauseCard = null;
+  }
+
+  // Start this map again, in the same mode, without repeating the mode's intro
+  playAgain() {
+    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true });
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 19: the tutorials (see TUTORIALS for what a step can have)
+  // ---------------------------------------------------------
+  startTutorial() {
+    // A drawing layer for the flashing outlines
+    this.tutorialGlow = this.add.graphics().setDepth(36);
+
+    // The message strip, along the bottom two rows of the map
+    const width = this.mapWidth - 16, height = 2 * TILE - 16;
+    const x = this.mapWidth / 2, y = this.mapHeight - TILE;
+    this.strip = this.add.rectangle(x, y, width, height, 0x1e2a24, 0.96)
+      .setStrokeStyle(3, 0xffd54f, 0.9).setDepth(30).setInteractive();
+    this.stripWords = this.add.text(x - width / 2 + 20, y, '', { ...CARD_WORDS, fontSize: '23px', lineSpacing: 4 })
+      .setOrigin(0, 0.5).setDepth(31);
+    this.stripButton = this.add.rectangle(x + width / 2 - 100, y, 170, 72, 0x2e7d4f)
+      .setStrokeStyle(3, 0xffffff, 0.8).setDepth(31).setInteractive();
+    this.stripButton.on('pointerdown', () => this.nextStep());
+    this.stripLabel = this.add.text(x + width / 2 - 100, y, '', {
+      fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#ffffff',
+    }).setOrigin(0.5).setDepth(32);
+
+    this.nextStep();
+  }
+
+  // Move on to the next step and show its message
+  nextStep() {
+    this.stepNumber++;
+    this.step = this.map.steps[this.stepNumber];
+    const step = this.step;
+    this.messageText.setVisible(false);   // such as "Tap again to build"
+    const hasButton = step.button !== undefined;
+    this.stripWords.setText(this.map.words[step.say]);
+    this.stripWords.setWordWrapWidth(this.strip.width - (hasButton ? 230 : 40));   // leave room for the button
+    this.stripButton.setVisible(hasButton);
+    this.stripLabel.setText(hasButton ? step.button : '');
+    if (step.startWave) this.startWaveNow();
+  }
+
+  // Called every frame: has the player done what this step asks for?
+  updateTutorial() {
+    if (this.step.until && this.step.until(this)) this.nextStep();
+
+    // Flash whatever the step points to, by going from bright to faint and back
+    const g = this.tutorialGlow;
+    g.clear();
+    const swing = (Math.sin(this.time.now / 180) + 1) / 2;   // between 0 and 1
+    for (const box of this.tutorialTargets()) {
+      g.lineStyle(6, 0xffd54f, 0.35 + 0.65 * swing).strokeRect(box.x, box.y, box.width, box.height);
+      // An arrow that bobs above it. For things in the side panel it goes on the left,
+      // so it doesn't cover the words above.
+      const bob = 8 * swing;
+      g.fillStyle(0xffd54f, 1);
+      if (box.x < this.mapWidth) {
+        const tipX = box.x + box.width / 2, tipY = box.y - 6 - bob;
+        g.fillTriangle(tipX, tipY, tipX - 16, tipY - 22, tipX + 16, tipY - 22);
+      } else {
+        const tipX = box.x - 6 - bob, tipY = box.y + box.height / 2;
+        g.fillTriangle(tipX, tipY, tipX - 22, tipY - 16, tipX - 22, tipY + 16);
+      }
+    }
+  }
+
+  // The boxes to flash for this step, as a list of { x, y, width, height }
+  tutorialTargets() {
+    const point = this.step.point;
+    if (!point) return [];
+    // Squares on the map: [column, row], or [column, row, width, height] for a bigger area
+    if (point.squares) {
+      // (a square stops flashing once it has a tower)
+      return point.squares.filter(([col, row]) => !this.towerAt(col, row)).map(([col, row, w = 1, h = 1]) =>
+        ({ x: col * TILE, y: row * TILE, width: w * TILE, height: h * TILE }));
+    }
+    // Something else, by name. getBounds() gives back the box it covers on the screen.
+    const name = point.panel;
+    const tower = this.towers[0];
+    const mode = this.targetButtons.find(b => b.mode === name);
+    if (name === 'care') return [this.careText.getBounds()];
+    if (name === 'ed') return [this.edText.getBounds()];
+    // If the player closed the tower's menu too soon, point to the tower again
+    if (name === 'firstTower' || (mode && this.openTower !== tower)) return [tower.getBounds()];
+    if (mode) return [mode.box.getBounds()];
+    if (name === 'done') return [this.doneBox.getBounds()];
+    return [this.menuButtons.find(b => b.type === name).box.getBounds()];
+  }
+
+  // Why the tutorial won't let the player build here yet, or null if it will
+  whyNotInTutorial(col, row) {
+    const step = this.step;
+    const words = WORDS.tutorialNudges;
+    if (!step.build) {
+      if (step.button) return words.readFirst;
+      return step.run ? words.watch : words.tapFlashing;
+    }
+    if (step.build !== 'any' && this.selectedTower !== step.build) return words.pickFirst;
+    if (step.squares && !step.squares.some(([c, r]) => c === col && r === row)) return words.flashingSquare;
+    return null;
   }
 
   // Draw the tiles, scenery and hospital for the chosen map
@@ -854,18 +1236,23 @@ class MapScene extends Phaser.Scene {
     this.add.rectangle(left, 0, PANEL_WIDTH, MENU_HEIGHT, 0x1e2a24).setOrigin(0, 0)
       .setDepth(19).setInteractive();
 
-    // Slightly smaller words, to leave room for the full-screen button beside them
+    // STEP 19: Pause, with the full-screen button beside it. Phones that can't do
+    // full screen (such as iPhones) get a wider Pause button instead.
+    const pauseWidth = this.scale.fullscreen.available ? 138 : PANEL_WIDTH - 12;
+    makeButton(this, left + 6 + pauseWidth / 2, 28, pauseWidth, 44, 'Pause', 20, 20)
+      .on('pointerdown', () => this.openPause());
+    makeFullScreenButton(this, left + PANEL_WIDTH - 32, 28, 52, 44, 20, false);
+
     const numbers = { ...PANEL_TEXT, fontSize: '17px' };
-    this.careText = this.add.text(left + 8, 12, '', numbers).setDepth(20);
-    this.edText = this.add.text(left + 8, 40, '', numbers).setDepth(20);
-    makeFullScreenButton(this, left + PANEL_WIDTH - 24, 34, 40, 56, 20, false);
-    this.waveText = this.add.text(left + 8, 68, '', {
+    this.careText = this.add.text(left + 8, 56, '', numbers).setDepth(20);
+    this.edText = this.add.text(left + 8, 79, '', numbers).setDepth(20);
+    this.waveText = this.add.text(left + 8, 102, '', {
       ...PANEL_TEXT, fontStyle: 'normal', fontSize: '17px', wordWrap: { width: PANEL_WIDTH - 20 },
     }).setDepth(20);
 
-    this.createTowerMenu(left + 6, 126);
+    this.createTowerMenu(left + 6, 146);
     if (this.mode.placeBetweenWavesOnly) this.createStartButton(left + 6, 506);   // STEP 18
-    this.createTargetMenu(left + 6, 126);   // STEP 8: hidden until a placed tower is tapped
+    this.createTargetMenu(left + 6, 146);   // STEP 8: hidden until a placed tower is tapped
 
     // STEP 9: gather up everything we just made into one container
     const panelParts = this.children.list.slice(alreadyThere);
@@ -877,8 +1264,8 @@ class MapScene extends Phaser.Scene {
     this.menuButtons = [];
     // STEP 18: slightly shorter buttons if the "Start wave" button has to fit below them
     const short = this.mode.placeBetweenWavesOnly;
-    const width = PANEL_WIDTH - 12, height = short ? 70 : 84, gap = 6;
-    const types = Object.keys(TOWER_TYPES);
+    const width = PANEL_WIDTH - 12, height = short ? 65 : 80, gap = 6;
+    const types = [...(this.map.towers || Object.keys(TOWER_TYPES))];   // STEP 19: tutorials offer fewer
     types.sort((a, b) => TOWER_TYPES[a].cost - TOWER_TYPES[b].cost);
 
     for (const type of types) {
@@ -886,10 +1273,10 @@ class MapScene extends Phaser.Scene {
       const box = this.add.rectangle(left, top, width, height, 0x000000, 0.5)
         .setOrigin(0, 0).setDepth(20).setInteractive();
       const icon = this.add.image(left + 34, top + height / 2, type).setScale(short ? 0.8 : 0.9).setDepth(21);
-      const label = this.add.text(left + 72, top + (short ? 8 : 18), info.name + '\n' + info.cost + ' points', {
+      const label = this.add.text(left + 72, top + height / 2, info.name + '\n' + info.cost + ' points', {
         fontFamily: FONT, fontSize: short ? '16px' : '17px', color: '#ffffff', lineSpacing: short ? 0 : 4,
         wordWrap: { width: width - 76 },
-      }).setDepth(21);
+      }).setOrigin(0, 0.5).setDepth(21);
 
       // Tapping the button picks this tower
       box.on('pointerdown', () => {
@@ -927,7 +1314,7 @@ class MapScene extends Phaser.Scene {
   tapStartWave() {
     if (this.gameOver || !this.waitingToStart) return;
     if (this.towers.length === 0) {
-      this.showMessage('Place at least one unit first');
+      this.showMessage('Place at least one tower first');
       return;
     }
     this.startWaveNow();
@@ -995,10 +1382,10 @@ class MapScene extends Phaser.Scene {
     if (!SELLING_AND_UPGRADES_ON) {
       this.targetTitle.setWordWrapWidth(width - 62);
       modes.forEach((mode, i) => {
-        const y = top + 62 + i * 64;
-        addMode(mode, left, y, width, 58, 0x000000).setFillStyle(0x000000, 0.5);
-        addWords(left + 12, y + 7, TARGET_MODES[mode].name, 19, true).setOrigin(0, 0);
-        addWords(left + 12, y + 31, TARGET_MODES[mode].hint, 16, false).setOrigin(0, 0).setColor('#cfe3d6');
+        const y = top + 54 + i * 62;
+        addMode(mode, left, y, width, 56, 0x000000).setFillStyle(0x000000, 0.5);
+        addWords(left + 12, y + 6, TARGET_MODES[mode].name, 19, true).setOrigin(0, 0);
+        addWords(left + 12, y + 30, TARGET_MODES[mode].hint, 16, false).setOrigin(0, 0).setColor('#cfe3d6');
       });
     } else {
       addWords(left + 2, top + 70, 'Treat first:', 15, false).setOrigin(0, 0.5).setColor('#cfe3d6');
@@ -1026,9 +1413,9 @@ class MapScene extends Phaser.Scene {
       this.sellBox.on('pointerdown', () => this.tapSell());
     }
 
-    const doneBox = addBox(left, top + 382, width, 60, 0x2e7d4f);
-    addWords(middle, top + 412, 'Done', 22, true);
-    doneBox.on('pointerdown', () => this.closeTargetMenu());
+    this.doneBox = addBox(left, top + 380, width, 44, 0x2e7d4f);
+    addWords(middle, top + 402, 'Done', 22, true);
+    this.doneBox.on('pointerdown', () => this.closeTargetMenu());
 
     this.showTargetMenu(false);
   }
@@ -1054,8 +1441,8 @@ class MapScene extends Phaser.Scene {
     this.pendingTile = null;  // forget any half-finished phone tap
     this.previewCircle.setVisible(false);
     this.previewImage.setVisible(false);
-    // Light up this tower's range circle
-    tower.rangeCircle.setFillStyle(0xffd54f, 0.2).setStrokeStyle(4, 0xffd54f, 1);
+    // Show this tower's range circle, lit up
+    tower.rangeCircle.setVisible(true).setFillStyle(0xffd54f, 0.2).setStrokeStyle(4, 0xffd54f, 1);
     this.targetIcon.setTexture(tower.texture.key);
     this.refreshTargetMenu();
     this.showTargetMenu(true);
@@ -1064,7 +1451,8 @@ class MapScene extends Phaser.Scene {
   // Go back to the tower menu
   closeTargetMenu() {
     if (!this.openTower) return;
-    this.openTower.rangeCircle.setFillStyle(0xffffff, 0.06).setStrokeStyle(2, 0xffffff, 0.35);
+    this.openTower.rangeCircle.setFillStyle(0xffffff, 0.06).setStrokeStyle(2, 0xffffff, 0.35)
+      .setVisible(this.showsRangeCircles());
     this.openTower = null;
     this.showTargetMenu(false);
   }
@@ -1191,7 +1579,8 @@ class MapScene extends Phaser.Scene {
     this.waveStarted = false;
     // STEP 18: in Remote Medic there is no countdown: the wave waits for the player
     this.waitingToStart = this.mode.placeBetweenWavesOnly === true;
-    const cleared = this.waitingToStart && this.waveNumber > 1 ? 'Wave cleared. ' : '';
+    if (this.map.steps) this.waitingToStart = true;   // STEP 19: a tutorial's steps start the waves
+    const cleared = this.mode.placeBetweenWavesOnly && this.waveNumber > 1 ? 'Wave cleared. ' : '';
 
     // PART B: on a map with two entrances, warn which way this wave is coming
     this.waveFrom = null;
@@ -1202,7 +1591,7 @@ class MapScene extends Phaser.Scene {
       this.waveFrom = used.join(' and ');
       this.showMessage(cleared + 'Next wave: from ' + this.waveFrom, true, 4000);
     } else if (cleared) {
-      this.showMessage(cleared + 'You can place units again', true, 4000);
+      this.showMessage(cleared + 'You can place towers again', true, 4000);
     }
   }
 
@@ -1333,24 +1722,35 @@ class MapScene extends Phaser.Scene {
     this.closeTargetMenu();
     this.previewCircle.setVisible(false);
     this.previewImage.setVisible(false);
-    const words = won ? 'All waves cleared!' : 'ED overwhelmed';
+    const tutorial = this.map.steps !== undefined;   // STEP 19
+    let words = won ? 'All waves cleared!' : 'ED overwhelmed';
+    if (tutorial) {
+      if (won) words = this.map.name + WORDS.tutorialDone;
+      this.tutorialGlow.clear();
+      for (const thing of [this.strip, this.stripWords, this.stripButton, this.stripLabel]) thing.setVisible(false);
+    }
     const colour = won ? 0x1b5e20 : 0xb71c1c;
     const cx = this.mapWidth / 2, cy = this.mapHeight / 2;
-    this.add.rectangle(cx, cy, 560, 260, colour, 0.95).setDepth(30).setInteractive();
+    this.add.rectangle(cx, cy, tutorial ? 800 : 560, 260, colour, 0.95).setDepth(30).setInteractive();
     this.add.text(cx, cy - 70, words, {
       fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffffff',
     }).setOrigin(0.5).setDepth(31);
     // STEP 18: a last word about the mode, if it has one
-    const lastWords = won ? this.mode.wonWords : this.mode.lostWords;
+    const lastWords = won ? (tutorial ? this.map.words.done : this.mode.wonWords)
+                         : (tutorial ? WORDS.tutorialLost : this.mode.lostWords);
     if (lastWords) {
       this.add.text(cx, cy - 25, lastWords, { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
         .setOrigin(0.5).setDepth(31);
     }
-    const again = makeButton(this, cx - 130, cy + 50, 230, 70, 'Play again', 32);
+    // STEP 19: after winning a tutorial, the first button goes on to the next one, if there is one
+    const tutorials = Object.keys(TUTORIALS);
+    const nextKey = tutorial && won ? tutorials[tutorials.indexOf(this.mapKey) + 1] : undefined;
+    const again = makeButton(this, cx - 130, cy + 50, 230, 70, nextKey ? WORDS.nextTutorial : 'Play again', 32);
     const choose = makeButton(this, cx + 130, cy + 50, 230, 70, 'Choose map', 32);
-    again.on('pointerdown', () => this.scene.restart({
-      mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true,
-    }));
+    again.on('pointerdown', () => {
+      if (nextKey) this.scene.start('MapScene', { mapKey: nextKey });
+      else this.playAgain();
+    });
     choose.on('pointerdown', () => this.scene.start('ChooseMapScene'));
   }
 
@@ -1430,7 +1830,9 @@ class MapScene extends Phaser.Scene {
 
   // Can the picked tower go on this tile? Gives back a reason if not.
   whyNotBuild(col, row) {
-    if (!this.canPlaceNow()) return 'No placing units during a wave';   // STEP 18
+    if (!this.canPlaceNow()) return 'No placing towers during a wave';   // STEP 18
+    const notYet = this.step && this.whyNotInTutorial(col, row);   // STEP 19
+    if (notYet) return notYet;
     const info = TOWER_TYPES[this.selectedTower];
     const letter = this.grid[row][col];
     if (!info.canBuildOn.includes(letter)) {
@@ -1462,7 +1864,8 @@ class MapScene extends Phaser.Scene {
   updatePreview(pointer, overUI) {
     const square = this.squareUnder(pointer);
     // STEP 8: no preview while choosing a targeting mode, or over a placed tower
-    if (this.gameOver || this.introOpen || !square || overUI.length > 0 ||
+    if (this.gameOver || this.introOpen || this.pauseCard || !square || overUI.length > 0 ||
+        (this.step && !this.step.build) ||   // STEP 19: a tutorial step that isn't about building
         this.openTower || this.towerAt(square.col, square.row)) {
       this.previewCircle.setVisible(false);
       this.previewImage.setVisible(false);
@@ -1489,7 +1892,7 @@ class MapScene extends Phaser.Scene {
   handleTap(pointer, overUI) {
     // After winning or losing, only the two buttons do anything
     // (and while a mode's intro is open, only its button does)
-    if (this.gameOver || this.introOpen) return;
+    if (this.gameOver || this.introOpen || this.pauseCard) return;
 
     // Taps on the panel are not for building
     if (overUI.length > 0) return;
@@ -1501,7 +1904,7 @@ class MapScene extends Phaser.Scene {
     // STEP 8: tapping a placed tower opens its targeting menu.
     // If a menu is already open, tapping anywhere else on the map just closes it.
     const tapped = this.towerAt(col, row);
-    if (tapped && tapped !== this.openTower) {
+    if (tapped && tapped !== this.openTower && !(this.step && !this.step.tapTowers)) {
       this.openTargetMenu(tapped);
       return;
     }
@@ -1553,7 +1956,7 @@ class MapScene extends Phaser.Scene {
     const pos = tileCentre([col, row]);
     // A faint circle showing how far this tower reaches
     const rangeCircle = this.add.circle(pos.x, pos.y, info.range, 0xffffff, 0.06)
-      .setStrokeStyle(2, 0xffffff, 0.35);
+      .setStrokeStyle(2, 0xffffff, 0.35).setVisible(this.showsRangeCircles());
     const tower = this.add.image(pos.x, pos.y, type);
     tower.towerType = type;       // which kind it is, such as 'tent_simple'
     tower.info = info;            // its own range, treatment and speed
@@ -1568,6 +1971,12 @@ class MapScene extends Phaser.Scene {
     tower.onBreak = false;
     this.towers.push(tower);
     return tower;
+  }
+
+  // STEP 19: the tutorials always show every tower's range circle. On the other maps
+  // a circle only appears when its tower is tapped, which keeps the map clearer.
+  showsRangeCircles() {
+    return this.map.steps !== undefined;
   }
 
   // STEP 13: take a tower off the map. It does not give any care
@@ -1761,6 +2170,13 @@ class MapScene extends Phaser.Scene {
   update(time, delta) {
     if (this.gameOver) return;   // everything stops when the game ends
     if (this.introOpen) return;  // STEP 18: nothing starts until the intro is closed
+    if (this.pauseCard) return;  // STEP 19
+
+    // STEP 19: a tutorial stands still while the player reads or builds
+    if (this.step) {
+      this.updateTutorial();
+      if (!this.step.run) return;
+    }
     const seconds = delta / 1000;
 
     // 1. Everyone walks
