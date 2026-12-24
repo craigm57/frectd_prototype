@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>TEST - ED Defence: Protect your A&amp;E Dept!</title>
+  <!-- On an iPhone, this lets the game fill the screen when it is opened from the Home Screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <style>
+    /* Black background, no margins, so the game fills the screen */
+    html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+    /* Stop the phone from scrolling or zooming when you tap the game */
+    body { touch-action: none; -webkit-user-select: none; user-select: none; }
+
+    /* A note asking you to turn the phone sideways. Hidden unless the screen is upright. */
+    #turn-sideways {
+      display: none; position: fixed; inset: 0; z-index: 10;
+      background: #000; color: #fff; font: bold 24px Arial, sans-serif;
+      align-items: center; justify-content: center; text-align: center; padding: 20px;
+    }
+    @media (orientation: portrait) and (max-width: 900px) {
+      #turn-sideways { display: flex; }
+    }
+  </style>
+  <!-- Phaser, the free open-source game library, loaded from a public CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+</head>
+<body>
+  <div id="turn-sideways">Please turn your phone sideways to play</div>
+  <!-- The words of the intro, instructions and tutorials, then our own game code -->
+  <script src="words.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
