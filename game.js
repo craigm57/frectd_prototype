@@ -19,6 +19,7 @@
 //  STEP 15: Upgrade and Sell buttons in the side panel
 //  STEP 16: clearer ground: boulders mark the narrow squares, and sand can be rough too
 //  STEP 17: an on/off switch for selling and upgrading
+//  STEP 18: hard modes, chosen on the start screen: Remote Medic and Working Hours Directive
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -331,6 +332,73 @@ const MAPS = {
   },
 };
 
+// -------------------------------------------------------------
+//  STEP 18: the modes. Any mode can be played on any map. Each mode has:
+//   name:    shown on the start screen
+//   summary: one line about it, also on the start screen
+//   intro:   (optional) a card shown before the game: a picture, a title and some words
+//   wonWords, lostWords: (optional) an extra line when the game ends
+//  and the rules that make it different from the normal game (leave out any it doesn't use):
+//   placeBetweenWavesOnly: true = no building during a wave, and each wave
+//                          waits until the player taps "Start wave"
+//   breaks:                { work, rest } = every tower works for this many seconds,
+//                          then stops for this many. The clock starts when it is built.
+//   noSelling:             true = towers can't be sold, even if selling is switched on
+// -------------------------------------------------------------
+const TEA_BREAKS = { work: 20, rest: 5 };   // change these two numbers to adjust the difficulty
+
+const MODES = {
+  normal: {
+    name: 'Normal',
+    summary: 'Place units whenever you like.',
+  },
+
+  remote_medic: {
+    name: 'Remote Medic',
+    summary: 'No placing units during a wave, so plan ahead.',
+    placeBetweenWavesOnly: true,
+    intro: {
+      picture: 'cycle_responder',
+      title: 'Remote Medic',
+      words: 'You are a long way from anywhere, and nobody is coming to help. ' +
+             'What you bring is what you have got.\n\n' +
+             '•  Place units only between waves.\n' +
+             '•  Take as long as you like, then tap Start wave.\n' +
+             '•  During a wave you can still tap a unit to choose who it treats first.',
+    },
+    wonWords: 'Remote Medic: you brought just enough.',
+    lostWords: 'Remote Medic: next time, pack more plasters.',
+  },
+
+  working_hours: {
+    name: 'Working Hours Directive',
+    summary: 'An inspector makes every unit stop for tea. No exceptions.',
+    breaks: TEA_BREAKS,
+    noSelling: true,
+    intro: {
+      picture: 'inspector',
+      title: 'Working Hours Directive',
+      words: '“Good morning. Inspector Crumpet, Department of Tea Breaks. ' +
+             'Somebody is having a cardiac arrest? How unfortunate. The kettle is on.”\n\n' +
+             '•  Every unit works for ' + TEA_BREAKS.work + ' seconds, then stops for ' +
+                TEA_BREAKS.rest + ' seconds, whatever is happening.\n' +
+             '•  Its clock starts when you place it. The small dial shows the time left.\n' +
+             '•  You can\'t move a break, so don\'t let everyone stop at once.',
+    },
+    wonWords: '“All breaks taken. Oh, and the patients are fine too.”',
+    lostWords: '“A disaster. But a punctual one. Biscuit?”',
+  },
+};
+
+// What the inspector says when a unit stops for tea with a cardiac arrest in range
+const INSPECTOR_REMARKS = [
+  '“Cardiac arrest? Tea first.”',
+  '“Put the defibrillator down. Break time.”',
+  '“The patient can wait. The biscuits cannot.”',
+  '“Rules are rules. Milk and sugar?”',
+];
+const SECONDS_BETWEEN_REMARKS = 12;   // so the inspector doesn't fill the screen
+
 // Colours for the big blocked things
 const BLOCK_COLOURS = {
   stage:    { fill: 0x5b4a8b, edge: 0x2c2350 },
@@ -535,6 +603,7 @@ function loadPictures(scene) {
   scene.load.image('tree',  'assets/towerDefense_tile134.png');
   scene.load.image('hospital_long', 'assets/hospital_long_3x2.png');
   scene.load.image('hospital_tall', 'assets/hospital_tall_2x3_door_left.png');
+  scene.load.image('inspector', 'assets/inspector.png');
   for (const type of Object.keys(TOWER_TYPES)) scene.load.image(type, 'assets/' + type + '.png');
   for (const type of Object.keys(CASUALTY_TYPES)) scene.load.image(type, 'assets/' + type + '.png');
 }
@@ -555,21 +624,44 @@ class ChooseMapScene extends Phaser.Scene {
     const width = MENU_WIDTH;
     this.scale.setGameSize(MENU_WIDTH, MENU_HEIGHT);   // the last map may have been a different size
     this.add.rectangle(0, 0, width, MENU_HEIGHT, 0x2e7d4f).setOrigin(0, 0);
-    this.add.text(width / 2, 70, 'Choose a map', {
-      fontFamily: FONT, fontSize: '44px', fontStyle: 'bold', color: '#ffffff',
+    this.add.text(width / 2, 42, 'Choose a mode, then a map', {
+      fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#ffffff',
     }).setOrigin(0.5);
+
+    // STEP 18: one button per mode. The registry is Phaser's shared notebook: it keeps
+    // the chosen mode while we go to a map and back.
+    let modeKey = this.registry.get('modeKey') || 'normal';
+    const modeButtons = {};
+    const summary = this.add.text(width / 2, 158, '', { fontFamily: FONT, fontSize: '22px', color: '#ffffff' })
+      .setOrigin(0.5);
+    // Outline the chosen mode in yellow and show its summary
+    const pickMode = key => {
+      modeKey = key;
+      this.registry.set('modeKey', key);
+      for (const k of Object.keys(modeButtons)) {
+        const picked = k === key;
+        modeButtons[k].setStrokeStyle(picked ? 6 : 2, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.5);
+      }
+      summary.setText(MODES[key].summary);
+    };
+    Object.keys(MODES).forEach((key, i) => {
+      const x = width / 2 + (i - 1) * 380;
+      modeButtons[key] = makeButton(this, x, 105, 350, 64, MODES[key].name, 1);
+      modeButtons[key].on('pointerdown', () => pickMode(key));
+    });
+    pickMode(modeKey);
 
     // One button per map, in three columns
     const keys = Object.keys(MAPS);
     keys.forEach((key, i) => {
       const map = MAPS[key];
       const x = width / 2 + (i % 3 - 1) * 380;
-      const y = 200 + Math.floor(i / 3) * 140;
+      const y = 240 + Math.floor(i / 3) * 120;
       const box = makeButton(this, x, y, 350, 100, map.name + '\n' + map.waves.length + ' waves', 1);
-      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
+      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key, modeKey }));
     });
 
-    makeFullScreenButton(this, width / 2, 490, 380, 80, 1, true);
+    makeFullScreenButton(this, width / 2, 500, 380, 80, 1, true);
   }
 }
 
@@ -581,10 +673,13 @@ class MapScene extends Phaser.Scene {
     super('MapScene');
   }
 
-  // init(): Phaser gives us the data passed to scene.start(), here the chosen map
+  // init(): Phaser gives us the data passed to scene.start(), here the chosen map and mode
   init(data) {
     this.mapKey = data.mapKey || 'park';
     this.map = MAPS[this.mapKey];
+    this.modeKey = data.modeKey || 'normal';   // STEP 18
+    this.mode = MODES[this.modeKey];
+    this.skipIntro = data.skipIntro === true;  // "Play again" doesn't repeat the intro
     this.grid = this.map.grid;
     // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
     // so every game starts with the map's original waves.
@@ -644,8 +739,49 @@ class MapScene extends Phaser.Scene {
     // STEP 5: get ready for the first wave
     this.gameOver = false;
     this.waveNumber = 0;        // 0 means "before wave 1"
+    this.remarkCount = 0;       // STEP 18: how many times the inspector has spoken...
+    this.firstBreakDone = false;
+    this.remarkWait = 0;        // ...and seconds until they may speak again
     this.startNextWave();
     this.updatePanel();
+
+    // STEP 18: explain the mode first. The game waits until the card is closed.
+    this.introOpen = false;
+    if (this.mode.intro && !this.skipIntro) this.openIntro();
+  }
+
+  // ---------------------------------------------------------
+  //  STEP 18: the card that explains a mode
+  // ---------------------------------------------------------
+  openIntro() {
+    this.introOpen = true;
+    const intro = this.mode.intro;
+    const alreadyThere = this.children.list.length;   // how many things are on screen so far
+
+    // Everything is placed around (0, 0), the middle of the card. The dark sheet behind it
+    // covers the whole screen and catches taps, so nothing behind the card can be pressed.
+    this.add.rectangle(0, 0, 4000, 4000, 0x000000, 0.6).setInteractive();
+    this.add.rectangle(0, 0, 860, 500, 0x1e2a24).setStrokeStyle(4, 0xffffff, 0.9);
+    this.add.image(-330, -150, intro.picture).setDisplaySize(130, 130);
+    this.add.text(-240, -205, intro.title, {
+      fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#ffd54f',
+    });
+    this.add.text(-240, -148, intro.words, {
+      fontFamily: FONT, fontSize: '21px', color: '#ffffff', lineSpacing: 6, wordWrap: { width: 630 },
+    });
+    const start = makeButton(this, 0, 195, 300, 72, 'Let\'s go', 1);
+    start.on('pointerdown', () => this.closeIntro());
+
+    // Gather it all into one container, in the middle of the screen
+    const parts = this.children.list.slice(alreadyThere);
+    const middleX = (this.mapWidth + PANEL_WIDTH * this.panelScale) / 2;
+    this.introCard = this.add.container(middleX, this.mapHeight / 2, parts)
+      .setScale(this.panelScale).setDepth(40);
+  }
+
+  closeIntro() {
+    this.introOpen = false;
+    this.introCard.destroy();   // this destroys everything inside it too
   }
 
   // Draw the tiles, scenery and hospital for the chosen map
@@ -728,6 +864,7 @@ class MapScene extends Phaser.Scene {
     }).setDepth(20);
 
     this.createTowerMenu(left + 6, 126);
+    if (this.mode.placeBetweenWavesOnly) this.createStartButton(left + 6, 506);   // STEP 18
     this.createTargetMenu(left + 6, 126);   // STEP 8: hidden until a placed tower is tapped
 
     // STEP 9: gather up everything we just made into one container
@@ -738,7 +875,9 @@ class MapScene extends Phaser.Scene {
   // One button per tower, stacked in the panel, cheapest first
   createTowerMenu(left, top) {
     this.menuButtons = [];
-    const width = PANEL_WIDTH - 12, height = 84, gap = 6;
+    // STEP 18: slightly shorter buttons if the "Start wave" button has to fit below them
+    const short = this.mode.placeBetweenWavesOnly;
+    const width = PANEL_WIDTH - 12, height = short ? 70 : 84, gap = 6;
     const types = Object.keys(TOWER_TYPES);
     types.sort((a, b) => TOWER_TYPES[a].cost - TOWER_TYPES[b].cost);
 
@@ -746,9 +885,9 @@ class MapScene extends Phaser.Scene {
       const info = TOWER_TYPES[type];
       const box = this.add.rectangle(left, top, width, height, 0x000000, 0.5)
         .setOrigin(0, 0).setDepth(20).setInteractive();
-      const icon = this.add.image(left + 34, top + height / 2, type).setScale(0.9).setDepth(21);
-      const label = this.add.text(left + 72, top + 18, info.name + '\n' + info.cost + ' points', {
-        fontFamily: FONT, fontSize: '17px', color: '#ffffff', lineSpacing: 4,
+      const icon = this.add.image(left + 34, top + height / 2, type).setScale(short ? 0.8 : 0.9).setDepth(21);
+      const label = this.add.text(left + 72, top + (short ? 8 : 18), info.name + '\n' + info.cost + ' points', {
+        fontFamily: FONT, fontSize: short ? '16px' : '17px', color: '#ffffff', lineSpacing: short ? 0 : 4,
         wordWrap: { width: width - 76 },
       }).setDepth(21);
 
@@ -765,12 +904,41 @@ class MapScene extends Phaser.Scene {
     this.refreshMenu();
   }
 
+  // STEP 18: Remote Medic's "Start wave" button, at the bottom of the panel
+  createStartButton(left, top) {
+    const width = PANEL_WIDTH - 12, height = 64;
+    this.startBox = this.add.rectangle(left, top, width, height, 0x2e7d4f)
+      .setOrigin(0, 0).setDepth(20).setInteractive();
+    this.startLabel = this.add.text(left + width / 2, top + height / 2, '', {
+      fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#ffffff',
+    }).setOrigin(0.5).setDepth(21);
+    this.startBox.on('pointerdown', () => this.tapStartWave());
+  }
+
+  // Green while the game waits for the player, grey during a wave
+  refreshStartButton() {
+    const ready = this.waitingToStart;
+    this.startBox.setFillStyle(ready ? 0x2e7d4f : 0x2a332e)
+      .setStrokeStyle(ready ? 4 : 1, ready ? 0xffd54f : 0xffffff, ready ? 1 : 0.4);
+    this.startLabel.setText(ready ? 'Start wave ' + this.waveNumber : 'Wave under way')
+      .setAlpha(ready ? 1 : 0.5);
+  }
+
+  tapStartWave() {
+    if (this.gameOver || !this.waitingToStart) return;
+    if (this.towers.length === 0) {
+      this.showMessage('Place at least one unit first');
+      return;
+    }
+    this.startWaveNow();
+  }
+
   // Outline the picked tower in yellow, and grey out any you can't afford
   refreshMenu() {
     for (const b of this.menuButtons) {
       const picked = b.type === this.selectedTower;
       b.box.setStrokeStyle(picked ? 4 : 1, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.4);
-      const affordable = this.carePoints >= TOWER_TYPES[b.type].cost;
+      const affordable = this.carePoints >= TOWER_TYPES[b.type].cost && this.canPlaceNow();
       b.icon.setAlpha(affordable ? 1 : 0.4);
       b.label.setAlpha(affordable ? 1 : 0.5);
     }
@@ -872,6 +1040,10 @@ class MapScene extends Phaser.Scene {
       for (const thing of [b.box, b.icon, b.label]) thing.setVisible(!show);
     }
     for (const thing of this.targetParts) thing.setVisible(show);
+    if (this.mode.placeBetweenWavesOnly) {   // STEP 18
+      this.startBox.setVisible(!show);
+      this.startLabel.setVisible(!show);
+    }
   }
 
   // The player tapped a placed tower
@@ -931,6 +1103,13 @@ class MapScene extends Phaser.Scene {
       thing.setAlpha(greyedOut ? 0.5 : 1);
     }
 
+    // STEP 18: some modes don't allow selling
+    if (this.mode.noSelling) {
+      this.sellTitle.setText('No selling\nin this mode').setAlpha(0.5);
+      this.sellBox.setFillStyle(0x2a332e).setAlpha(0.5);
+      return;
+    }
+
     // STEP 15: after one tap, the Sell button turns bright red and asks for another
     const refund = this.refundFor(tower);
     this.sellTitle.setText(this.sellPending
@@ -967,6 +1146,7 @@ class MapScene extends Phaser.Scene {
 
   // STEP 15: the player tapped Sell. The first tap only asks; the second one sells.
   tapSell() {
+    if (this.mode.noSelling) return;   // STEP 18
     if (!this.sellPending) {
       this.sellPending = true;
       this.refreshTargetMenu();
@@ -985,11 +1165,14 @@ class MapScene extends Phaser.Scene {
     this.edText.setText('ED capacity: ' + Math.max(0, this.edCapacity));
     let words = 'Wave ' + this.waveNumber + ' of ' + this.waves.length;
     if (this.waveFrom) words += ' from ' + this.waveFrom;   // PART B: which entrance
-    if (!this.waveStarted && this.spawnTimer > 0) {
+    if (this.waitingToStart) {
+      words += ' is ready';   // STEP 18
+    } else if (!this.waveStarted && this.spawnTimer > 0) {
       words += ' starts in ' + Math.ceil(this.spawnTimer);
     }
     this.waveText.setText(words);
     this.refreshMenu();   // grey out towers you can't afford
+    if (this.mode.placeBetweenWavesOnly) this.refreshStartButton();   // STEP 18
     if (this.openTower) this.refreshTargetMenu();   // STEP 15: and an upgrade you can't afford
   }
 
@@ -1006,6 +1189,9 @@ class MapScene extends Phaser.Scene {
     // Countdown before the first one ("??" means "or, if that is missing, use...")
     this.spawnTimer = wave.countdown ?? SECONDS_BEFORE_WAVE;
     this.waveStarted = false;
+    // STEP 18: in Remote Medic there is no countdown: the wave waits for the player
+    this.waitingToStart = this.mode.placeBetweenWavesOnly === true;
+    const cleared = this.waitingToStart && this.waveNumber > 1 ? 'Wave cleared. ' : '';
 
     // PART B: on a map with two entrances, warn which way this wave is coming
     this.waveFrom = null;
@@ -1014,8 +1200,26 @@ class MapScene extends Phaser.Scene {
       // (a plain name such as 'minor_cut' has no route, which means route 0)
       const used = this.map.entrances.filter((name, i) => wave.list.some(entry => (entry.route || 0) === i));
       this.waveFrom = used.join(' and ');
-      this.showMessage('Next wave: from ' + this.waveFrom, true, 4000);
+      this.showMessage(cleared + 'Next wave: from ' + this.waveFrom, true, 4000);
+    } else if (cleared) {
+      this.showMessage(cleared + 'You can place units again', true, 4000);
     }
+  }
+
+  // STEP 18: the player is ready, so the first casualty comes straight away
+  startWaveNow() {
+    this.waitingToStart = false;
+    this.spawnTimer = 0;
+    this.pendingTile = null;   // forget any half-finished phone tap
+    this.previewCircle.setVisible(false);
+    this.previewImage.setVisible(false);
+    this.messageText.setVisible(false);   // such as "Tap again to build"
+    this.updatePanel();
+  }
+
+  // STEP 18: is building allowed at the moment? (Remote Medic says no during a wave.)
+  canPlaceNow() {
+    return !this.mode.placeBetweenWavesOnly || this.waitingToStart;
   }
 
   // ---------------------------------------------------------
@@ -1101,6 +1305,10 @@ class MapScene extends Phaser.Scene {
 
   // Called every frame: send out the next casualty when it's time
   updateWave(seconds) {
+    if (this.waitingToStart) {   // STEP 18: nobody comes until the player taps "Start wave"
+      this.updatePanel();
+      return;
+    }
     this.spawnTimer -= seconds;
     if (this.spawnQueue.length > 0 && this.spawnTimer <= 0) {
       this.waveStarted = true;
@@ -1132,9 +1340,17 @@ class MapScene extends Phaser.Scene {
     this.add.text(cx, cy - 70, words, {
       fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffffff',
     }).setOrigin(0.5).setDepth(31);
+    // STEP 18: a last word about the mode, if it has one
+    const lastWords = won ? this.mode.wonWords : this.mode.lostWords;
+    if (lastWords) {
+      this.add.text(cx, cy - 25, lastWords, { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
+        .setOrigin(0.5).setDepth(31);
+    }
     const again = makeButton(this, cx - 130, cy + 50, 230, 70, 'Play again', 32);
     const choose = makeButton(this, cx + 130, cy + 50, 230, 70, 'Choose map', 32);
-    again.on('pointerdown', () => this.scene.restart({ mapKey: this.mapKey }));
+    again.on('pointerdown', () => this.scene.restart({
+      mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true,
+    }));
     choose.on('pointerdown', () => this.scene.start('ChooseMapScene'));
   }
 
@@ -1214,6 +1430,7 @@ class MapScene extends Phaser.Scene {
 
   // Can the picked tower go on this tile? Gives back a reason if not.
   whyNotBuild(col, row) {
+    if (!this.canPlaceNow()) return 'No placing units during a wave';   // STEP 18
     const info = TOWER_TYPES[this.selectedTower];
     const letter = this.grid[row][col];
     if (!info.canBuildOn.includes(letter)) {
@@ -1245,7 +1462,7 @@ class MapScene extends Phaser.Scene {
   updatePreview(pointer, overUI) {
     const square = this.squareUnder(pointer);
     // STEP 8: no preview while choosing a targeting mode, or over a placed tower
-    if (this.gameOver || !square || overUI.length > 0 ||
+    if (this.gameOver || this.introOpen || !square || overUI.length > 0 ||
         this.openTower || this.towerAt(square.col, square.row)) {
       this.previewCircle.setVisible(false);
       this.previewImage.setVisible(false);
@@ -1271,7 +1488,8 @@ class MapScene extends Phaser.Scene {
   // The player tapped somewhere
   handleTap(pointer, overUI) {
     // After winning or losing, only the two buttons do anything
-    if (this.gameOver) return;
+    // (and while a mode's intro is open, only its button does)
+    if (this.gameOver || this.introOpen) return;
 
     // Taps on the panel are not for building
     if (overUI.length > 0) return;
@@ -1346,6 +1564,8 @@ class MapScene extends Phaser.Scene {
     tower.col = col;
     tower.row = row;
     tower.cooldown = 0;   // seconds until it can treat again
+    tower.timeOnMap = 0;  // STEP 18: seconds since it was built (for tea breaks)
+    tower.onBreak = false;
     this.towers.push(tower);
     return tower;
   }
@@ -1392,11 +1612,88 @@ class MapScene extends Phaser.Scene {
     return true;
   }
 
+  // ---------------------------------------------------------
+  //  STEP 18: tea breaks (Working Hours Directive)
+  // ---------------------------------------------------------
+
+  // Where a tower is in its round of work and rest: is it on a break, and what part
+  // (from 1 down to 0) of its work or its break is left?
+  breakState(tower) {
+    const { work, rest } = this.mode.breaks;
+    // "%" gives the remainder. With 20 s work and 5 s rest a round is 25 s, so
+    // 47 s after it was built a tower is 47 % 25 = 22 s into a round: on its break.
+    const intoRound = tower.timeOnMap % (work + rest);
+    const onBreak = intoRound >= work;
+    const left = onBreak ? (work + rest - intoRound) / rest : (work - intoRound) / work;
+    return { onBreak, left };
+  }
+
+  // Move a tower's clock on. It runs all the time, whether or not the tower is busy.
+  updateBreak(tower, seconds) {
+    tower.timeOnMap += seconds;
+    const { onBreak } = this.breakState(tower);
+    if (onBreak === tower.onBreak) return;   // nothing has changed
+    tower.onBreak = onBreak;
+    tower.setAlpha(onBreak ? 0.45 : 1);      // fade it while the staff are away
+    if (onBreak) this.inspectorSpeaks(tower);
+  }
+
+  // The inspector comments on the very first break, and then on breaks that
+  // start while a cardiac arrest is in range
+  inspectorSpeaks(tower) {
+    if (this.remarkWait > 0 || this.messageText.visible) return;   // don't talk over other messages
+    const emergency = this.casualties.some(c =>
+      c.type === 'cardiac_arrest' && !c.healed && distanceToTower(tower, c) <= tower.info.range);
+    let words;
+    if (emergency) {
+      words = INSPECTOR_REMARKS[this.remarkCount % INSPECTOR_REMARKS.length];
+      this.remarkCount++;
+    } else if (!this.firstBreakDone) {
+      words = '“Tools down, please. Tea break!”';
+    } else {
+      return;
+    }
+    this.firstBreakDone = true;
+    this.remarkWait = SECONDS_BETWEEN_REMARKS;
+    this.showMessage('Inspector: ' + words, true, 3000);
+  }
+
+  // Draw each tower's dial, and a mug of tea on any tower that is on a break
+  drawBreaks() {
+    const g = this.overlay;
+    for (const tower of this.towers) {
+      const { onBreak, left } = this.breakState(tower);
+      if (onBreak) this.drawMug(tower.x, tower.y);
+
+      // The dial empties like a clock: white, then amber for the last quarter of the
+      // work, and brown during the break
+      const x = tower.x + 23, y = tower.y - 23;
+      const colour = onBreak ? 0xa1662f : (left > 0.25 ? 0xffffff : 0xffb300);
+      g.fillStyle(0x222222, 0.9).fillCircle(x, y, 10);
+      g.fillStyle(colour, 1);
+      // Angles are in radians. -PI / 2 is 12 o'clock, and a full turn is 2 * PI.
+      const top = -Math.PI / 2;
+      g.slice(x, y, 8, top - left * 2 * Math.PI, top).fillPath();
+    }
+  }
+
+  drawMug(x, y) {
+    const g = this.overlay;
+    g.lineStyle(5, 0x222222, 1).strokeCircle(x + 14, y + 6, 7);      // handle
+    g.fillStyle(0x222222, 1).fillRoundedRect(x - 16, y - 8, 30, 28, 5);
+    g.fillStyle(0xffffff, 1).fillRoundedRect(x - 13, y - 5, 24, 22, 4);
+    g.fillStyle(0xa1662f, 1).fillRect(x - 11, y - 3, 20, 5);         // the tea
+    g.lineStyle(3, 0xffffff, 0.9);                                   // steam
+    g.lineBetween(x - 7, y - 12, x - 4, y - 20);
+    g.lineBetween(x + 3, y - 12, x + 6, y - 20);
+  }
+
   // A tower picks someone in range and treats them
   updateTower(tower, seconds) {
     // STEP 11: treatmentSpeed is normally 1. At 2, the wait passes twice as quickly.
     tower.cooldown -= seconds * this.factor('treatmentSpeed');
     if (tower.cooldown > 0) return;   // still busy, try again next frame
+    if (tower.onBreak) return;        // STEP 18: gone for tea
 
     // Find everyone within range who still needs treatment
     const inRange = this.casualties.filter(c =>
@@ -1433,6 +1730,7 @@ class MapScene extends Phaser.Scene {
   drawOverlay(seconds) {
     const g = this.overlay;
     g.clear();
+    if (this.mode.breaks) this.drawBreaks();   // STEP 18
     for (const c of this.casualties) {
       // Green beam from the tower while being treated
       if (c.beamTime > 0) {
@@ -1462,6 +1760,7 @@ class MapScene extends Phaser.Scene {
   // ---------------------------------------------------------
   update(time, delta) {
     if (this.gameOver) return;   // everything stops when the game ends
+    if (this.introOpen) return;  // STEP 18: nothing starts until the intro is closed
     const seconds = delta / 1000;
 
     // 1. Everyone walks
@@ -1470,7 +1769,9 @@ class MapScene extends Phaser.Scene {
     }
 
     // 2. Every tower gets a turn to treat someone
+    this.remarkWait -= seconds;
     for (const tower of this.towers) {
+      if (this.mode.breaks) this.updateBreak(tower, seconds);   // STEP 18
       this.updateTower(tower, seconds);
     }
 
