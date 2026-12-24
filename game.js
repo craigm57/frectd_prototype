@@ -1936,6 +1936,7 @@ class MapScene extends Phaser.Scene {
     }
 
     // All good: build it
+    this.messageText.setVisible(false);   // "Tap again to build" is out of date now
     this.buildTower(this.selectedTower, col, row);
 
     // Hide the preview now the tower is built, so only its white range circle shows.

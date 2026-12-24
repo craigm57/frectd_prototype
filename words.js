@@ -126,7 +126,7 @@ const WORDS = {
     ownChoice: 'Now build another tower to help. You can tap it afterwards to choose who it treats first.',
     ready: 'Build more or change who your towers treat first. When you\'re ready, start the last wave.',
     lastWave: 'This is the last group. You can still build while they walk.',
-    done: 'You\'re ready for a real event. Watch out for cardiac arrests: they need more treatment than anyone.',
+    done: 'You\'re ready for a real event. Watch out for cardiac arrests!',
   },
 
   tutorialDone: ' complete!',      // comes after the tutorial's name
