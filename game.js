@@ -36,7 +36,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 2';
+const VERSION = 'v0.3 test 3';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -408,7 +408,7 @@ const SECONDS_BETWEEN_REMARKS = 12;   // so the inspector doesn't fill the scree
 const BLOCK_COLOURS = {
   stage:    { fill: 0x5b4a8b, edge: 0x2c2350 },
   stall:    { fill: 0xe08c45, edge: 0x5a3415 },
-  building: { fill: 0xa65e4e, edge: 0x3a1f19 },
+  building: { fill: 0x5f7389, edge: 0x1f2933 },   // slate, so it can't be mistaken for rough earth
 };
 
 // STEP 6: the kinds of tower (the picture has the same name as the type).
@@ -572,10 +572,11 @@ const TUTORIALS = {
     hospital: { image: 'hospital_tall', col: 14, row: 3 },
     blocks: [],
     waves: [
-      // Well spaced, because one cycle treats everyone in this wave
-      { gap: 4.0, list: [...many('minor_cut', 3), ...many('sprain_or_faint', 2)] },
-      { gap: 3.0, list: [...many('minor_cut', 4), ...many('walking_wounded', 4)] },
-      { gap: 2.0, list: [...many('minor_cut', 6), ...many('walking_wounded', 5), ...many('sprain_or_faint', 3)] },
+      // Close enough together that a few get past the cycle, so the player loses some ED capacity
+      { gap: 1.6, list: many('minor_cut', 6) },
+      { gap: 3.0, list: many('walking_wounded', 5) },
+      // The yellow discs come first, because the message before this wave introduces them
+      { gap: 2.0, list: [...many('sprain_or_faint', 3), ...many('minor_cut', 6), ...many('walking_wounded', 5)] },
     ],
     steps: [
       { say: 'welcome', button: WORDS.next },
@@ -753,16 +754,26 @@ function makeFullScreenButton(scene, x, y, width, height, depth, withWords) {
 
   // Browsers only allow full screen when a finger lifts, so this uses
   // 'pointerup' where our other buttons use 'pointerdown'.
-  box.on('pointerup', () => scene.scale.toggleFullscreen());
+  // The finger must also have gone down on this button. Otherwise a tap that closes a
+  // card could press the button behind it as the finger lifts.
+  let pressed = false;
+  box.on('pointerdown', () => { pressed = true; });
+  box.on('pointerout', () => { pressed = false; });
+  box.on('pointerup', () => {
+    if (pressed) scene.scale.toggleFullscreen();
+    pressed = false;
+  });
 
   // Redraw whenever full screen starts or stops, even if the player left it
   // with the phone's Back gesture. Stop listening when this screen closes.
   scene.scale.on('enterfullscreen', refresh);
   scene.scale.on('leavefullscreen', refresh);
-  scene.events.once('shutdown', () => {
+  const stop = () => {
     scene.scale.off('enterfullscreen', refresh);
     scene.scale.off('leavefullscreen', refresh);
-  });
+  };
+  scene.events.once('shutdown', stop);
+  box.once('destroy', stop);   // such as when an intro card closes
 }
 
 // STEP 19: a card in the middle of the screen, with everything behind it darkened.
@@ -925,18 +936,22 @@ class ChooseMapScene extends Phaser.Scene {
       ['minor_cut', 'sprain_or_faint', 'walking_wounded', 'stretcher_case', 'cardiac_arrest'],
       ['cycle_responder', 'tent_simple', 'rrv_car', 'tent_marquee', 'ambulance'],
     ][number];
-    const card = openCard(this, 900, 520, () => {
-      this.add.text(0, -222, WORDS.gameName + ': ' + WORDS.tagline, { ...CARD_WORDS, fontSize: '24px', fontStyle: 'bold' })
+    // The card fills the whole screen, so the words are easy to read on a phone
+    const card = openCard(this, MENU_WIDTH - 8, MENU_HEIGHT - 8, () => {
+      this.add.text(0, -252, WORDS.gameName + ': ' + WORDS.tagline, { ...CARD_WORDS, fontSize: '28px', fontStyle: 'bold' })
         .setOrigin(0.5);
-      this.add.text(0, -172, intro.title, CARD_TITLE).setOrigin(0.5);
-      pictures.forEach((picture, i) => this.add.image((i - 2) * 100, -100, picture).setDisplaySize(76, 76));
-      this.add.text(-390, -46, intro.words, { ...CARD_WORDS, fontSize: '23px', wordWrap: { width: 780 } });
-      const next = makeButton(this, isLast ? 0 : 150, 208, 260, 66, isLast ? WORDS.letsGo : WORDS.next, 1);
+      this.add.text(0, -202, intro.title, { ...CARD_TITLE, fontSize: '44px' }).setOrigin(0.5);
+      pictures.forEach((picture, i) => this.add.image((i - 2) * 124, -124, picture).setDisplaySize(92, 92));
+      this.add.text(-560, -64, intro.words, { ...CARD_WORDS, fontSize: '29px', wordWrap: { width: 1120 } });
+
+      // Skip on the left, full screen in the middle (where the phone allows it), Next on the right
+      const next = makeButton(this, 392, 234, 336, 76, isLast ? WORDS.letsGo : WORDS.next, 1);
       next.on('pointerdown', () => {
         card.destroy();
         if (!isLast) this.openIntro(number + 1);
       });
-      if (!isLast) makeButton(this, -150, 208, 260, 66, WORDS.skip, 1).on('pointerdown', () => card.destroy());
+      if (!isLast) makeButton(this, -392, 234, 336, 76, WORDS.skip, 1).on('pointerdown', () => card.destroy());
+      makeFullScreenButton(this, 0, 234, 376, 76, 1, true);
     });
   }
 }
@@ -1177,7 +1192,9 @@ class MapScene extends Phaser.Scene {
       return step.run ? words.watch : words.tapFlashing;
     }
     if (step.build !== 'any' && this.selectedTower !== step.build) return words.pickFirst;
-    if (step.squares && !step.squares.some(([c, r]) => c === col && r === row)) return words.flashingSquare;
+    if (step.squares && !step.squares.some(([c, r]) => c === col && r === row)) {
+      return step.squares.length === 1 ? words.onlySquare : words.flashingSquare;
+    }
     return null;
   }
 
@@ -1217,6 +1234,7 @@ class MapScene extends Phaser.Scene {
           this.add.rectangle(x, row * TILE + 8, 9, h * TILE - 16, 0xfde3c4).setOrigin(0, 0);
         }
       }
+      if (kind === 'building') this.drawRoof(col * TILE + 6, row * TILE + 6, w * TILE - 12, h * TILE - 12);
       for (let c = col; c < col + w; c++) {
         for (let r = row; r < row + h; r++) covered.add(c + ',' + r);
       }
@@ -1234,6 +1252,28 @@ class MapScene extends Phaser.Scene {
     // 4. The hospital
     const h = this.map.hospital;
     this.add.image(h.col * TILE, h.row * TILE, h.image).setOrigin(0, 0);
+  }
+
+  // A sloping roof seen from above: four sides that meet at a ridge along the middle
+  drawRoof(x, y, width, height) {
+    const inset = Math.min(width, height) / 2;
+    const wide = width >= height;
+    // The two ends of the ridge
+    const a = wide ? [x + inset, y + height / 2] : [x + width / 2, y + inset];
+    const b = wide ? [x + width - inset, y + height / 2] : [x + width / 2, y + height - inset];
+    const topLeft = [x, y], topRight = [x + width, y];
+    const bottomLeft = [x, y + height], bottomRight = [x + width, y + height];
+    const roof = this.add.graphics();
+    const side = (colour, ...corners) => {
+      const points = corners.map(([px, py]) => ({ x: px, y: py }));
+      roof.fillStyle(colour, 1).fillPoints(points, true);
+      roof.lineStyle(3, 0x1f2933, 0.7).strokePoints(points, true);
+    };
+    // Lighter towards the top left, as if the sun shines from there
+    side(0x8fa3b8, topLeft, topRight, ...(wide ? [b, a] : [a]));
+    side(0x7b8fa5, topLeft, bottomLeft, ...(wide ? [a] : [b, a]));
+    side(0x5f7389, topRight, bottomRight, ...(wide ? [b] : [b, a]));
+    side(0x4d5f73, bottomLeft, bottomRight, ...(wide ? [b, a] : [b]));
   }
 
   // ---------------------------------------------------------
