@@ -1061,7 +1061,7 @@ class MapScene extends Phaser.Scene {
     this.introCard = openCard(this, 1000, 540, () => {
       this.add.image(-400, -165, intro.picture).setDisplaySize(130, 130);
       this.add.text(-310, -235, intro.title, CARD_TITLE);
-      this.add.text(-310, -178, intro.words, { ...CARD_WORDS, fontSize: '25px', wordWrap: { width: 770 } });
+      this.add.text(-310, -178, intro.words, { ...CARD_WORDS, fontSize: '23px', wordWrap: { width: 770 } });
       makeButton(this, 0, 212, 300, 72, WORDS.letsGo, 1).on('pointerdown', () => this.closeIntro());
     });
   }
