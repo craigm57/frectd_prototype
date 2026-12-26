@@ -36,7 +36,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 3';
+const VERSION = 'v0.3 test 4';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -368,8 +368,8 @@ const MODES = {
       words: 'You are a long way from anywhere, and nobody is coming to help. ' +
              'What you bring is what you have got.\n\n' +
              '•  Place towers only between waves.\n' +
-             '•  Take as long as you like, then tap Start wave.\n' +
-             '•  During a wave you can still tap a tower to choose who it treats first.',
+             '•  Plan for as long as you like, then tap Start wave.\n' +
+             '•  During a wave you can still tap a tower to alter its treatment priority.',
     },
     wonWords: 'Remote Medic: you brought just enough.',
     lostWords: 'Remote Medic: next time, pack more plasters.',
@@ -377,18 +377,19 @@ const MODES = {
 
   working_hours: {
     name: 'Working Hours Directive',
-    summary: 'An inspector makes every tower stop for tea. No exceptions.',
+    summary: 'Statutory breaks become compulsory. No exceptions!',
     breaks: TEA_BREAKS,
     noSelling: true,
     intro: {
       picture: 'inspector',
       title: 'Working Hours Directive',
       words: '“Good morning. Inspector Crumpet, Department of Tea Breaks. ' +
-             'Somebody is having a cardiac arrest? How unfortunate. The kettle is on.”\n\n' +
+             'Somebody is having a cardiac arrest? How unfortunate. Rules are rules.”\n\n' +
              '•  Every tower works for ' + TEA_BREAKS.work + ' seconds, then stops for ' +
                 TEA_BREAKS.rest + ' seconds, whatever is happening.\n' +
              '•  Its clock starts when you place it. The small dial shows the time left.\n' +
-             '•  You can\'t move a break, so don\'t let everyone stop at once.',
+             '•  You can\'t shift the timing of a break. Time your placements to make sure ' +
+             'you don\'t have everyone stop at once.',
     },
     wonWords: '“All breaks taken. Oh, and the patients are fine too.”',
     lostWords: '“A disaster. But a punctual one. Biscuit?”',
@@ -1057,11 +1058,11 @@ class MapScene extends Phaser.Scene {
   openIntro() {
     this.introOpen = true;
     const intro = this.mode.intro;
-    this.introCard = openCard(this, 860, 500, () => {
-      this.add.image(-330, -150, intro.picture).setDisplaySize(130, 130);
-      this.add.text(-240, -205, intro.title, CARD_TITLE);
-      this.add.text(-240, -148, intro.words, { ...CARD_WORDS, wordWrap: { width: 630 } });
-      makeButton(this, 0, 195, 300, 72, WORDS.letsGo, 1).on('pointerdown', () => this.closeIntro());
+    this.introCard = openCard(this, 1000, 540, () => {
+      this.add.image(-400, -165, intro.picture).setDisplaySize(130, 130);
+      this.add.text(-310, -235, intro.title, CARD_TITLE);
+      this.add.text(-310, -178, intro.words, { ...CARD_WORDS, fontSize: '23px', wordWrap: { width: 770 } });
+      makeButton(this, 0, 212, 300, 72, WORDS.letsGo, 1).on('pointerdown', () => this.closeIntro());
     });
   }
 
