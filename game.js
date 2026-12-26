@@ -36,7 +36,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 1';
+const VERSION = 'v0.3 test 2';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -480,6 +480,8 @@ const TOWER_TYPES = {
 //   towers:      which towers are in the side panel
 //   startTower:  which one is picked at first
 //   steps:       what happens, one step at a time
+//   opening:     { waves, steps } to play before the tutorial proper. The player is meant
+//                to lose it. "Try again" then starts the tutorial itself (leave out for none).
 //
 //  The bottom two rows are left empty, because the messages go there.
 //
@@ -499,6 +501,9 @@ const TOWER_TYPES = {
 const towersBuilt = count => game => game.towers.length >= count;
 const waveCleared = number => game => game.waveNumber > number;
 const towerPicked = type => game => game.selectedTower === type;
+
+// The wave that overwhelms the ED at the start of the Basic Tutorial, and comes back at the end
+const BIG_BASIC_WAVE = { gap: 1.2, list: many('minor_cut', 10) };
 
 const TUTORIALS = {
   basic: {
@@ -523,10 +528,17 @@ const TUTORIALS = {
     blocks: [],
     waves: [
       { gap: 2.0, list: many('minor_cut', 3) },
-      { gap: 1.2, list: many('minor_cut', 10) },
+      BIG_BASIC_WAVE,
     ],
+    opening: {
+      waves: [BIG_BASIC_WAVE],
+      steps: [
+        { say: 'welcome', button: WORDS.next, point: { squares: [[14, 4, 2, 3]] } },
+        { say: 'edCapacity', button: WORDS.next, point: { panel: 'ed' } },
+        { say: 'nobody', startWave: true, run: true, point: { panel: 'ed' } },
+      ],
+    },
     steps: [
-      { say: 'welcome', button: WORDS.next, point: { squares: [[14, 4, 2, 3]] } },
       { say: 'tapSquare', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] },
         until: game => game.pendingTile || game.towers.length > 0 },
       { say: 'tapAgain', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] }, until: towersBuilt(1) },
@@ -534,7 +546,6 @@ const TUTORIALS = {
       { say: 'firstWave', startWave: true, run: true, until: game => game.carePoints > 50 },
       { say: 'earned', button: WORDS.next, point: { panel: 'care' } },
       { say: 'keepWatching', run: true, until: waveCleared(1) },
-      { say: 'edCapacity', button: WORDS.next, point: { panel: 'ed' } },
       { say: 'secondTent', build: 'tent_simple', squares: [[8, 4]], point: { squares: [[8, 4]] }, until: towersBuilt(2) },
       { say: 'lastWave', startWave: true, run: true },
     ],
@@ -543,39 +554,40 @@ const TUTORIALS = {
   intermediate: {
     name: WORDS.intermediate.name,
     words: WORDS.intermediate,
-    startPoints: 130,
+    startPoints: 100,
     towers: ['cycle_responder', 'tent_simple', 'rrv_car'],
     startTower: 'tent_simple',
     grid: [
-      'BBBBBBBBBBBB..B.',
-      'BBBBBBBBBBB...HH',
-      'PPPPPPBBBBPPPPHH',
-      'BBBBNPRRRRP...HH',
-      'BB.BNPRRRRP.....',
-      'BBBBBPPPPPP...B.',
-      'BBBBBBBBBBBB....',
+      'BBBBBBBBBBBBBB.B',
+      'PPPPBPPPPPBBBB..',
+      'BBBPBPBRRPBB..B.',
+      'BBBPBPBBRPRR..HH',
+      'BBBPNPBBBPPPPPHH',
+      'BBBPPPBB......HH',
+      'BBBBBBBBB......B',
       '................',
       '................',
     ],
-    routes: [[[-1, 2], [5, 2], [5, 5], [10, 5], [10, 2], [14, 2]]],
-    hospital: { image: 'hospital_tall', col: 14, row: 1 },
+    routes: [[[-1, 1], [3, 1], [3, 5], [5, 5], [5, 1], [9, 1], [9, 4], [14, 4]]],
+    hospital: { image: 'hospital_tall', col: 14, row: 3 },
     blocks: [],
     waves: [
-      { gap: 2.2, list: [...many('minor_cut', 4), ...many('sprain_or_faint', 2)] },
-      { gap: 2.2, list: [...many('minor_cut', 4), ...many('walking_wounded', 4)] },
-      { gap: 1.6, list: [...many('minor_cut', 6), ...many('walking_wounded', 5), ...many('sprain_or_faint', 3)] },
+      // Well spaced, because one cycle treats everyone in this wave
+      { gap: 4.0, list: [...many('minor_cut', 3), ...many('sprain_or_faint', 2)] },
+      { gap: 3.0, list: [...many('minor_cut', 4), ...many('walking_wounded', 4)] },
+      { gap: 2.0, list: [...many('minor_cut', 6), ...many('walking_wounded', 5), ...many('sprain_or_faint', 3)] },
     ],
     steps: [
       { say: 'welcome', button: WORDS.next },
       { say: 'pickCycle', point: { panel: 'cycle_responder' }, until: towerPicked('cycle_responder') },
-      { say: 'narrow', build: 'cycle_responder', squares: [[4, 3], [4, 4]],
-        point: { squares: [[4, 3], [4, 4]] }, until: towersBuilt(2) },
+      { say: 'narrow', build: 'cycle_responder', squares: [[4, 4]], point: { squares: [[4, 4]] },
+        until: towersBuilt(1) },
       { say: 'firstWave', startWave: true, run: true, until: waveCleared(1) },
       { say: 'pickRrv', point: { panel: 'rrv_car' }, until: towerPicked('rrv_car') },
-      { say: 'rough', build: 'rrv_car', squares: [[6, 4], [9, 4]],
-        point: { squares: [[6, 4], [9, 4]] }, until: towersBuilt(3) },
+      { say: 'rough', build: 'rrv_car', squares: [[8, 2], [10, 3]],
+        point: { squares: [[8, 2], [10, 3]] }, until: towersBuilt(2) },
       { say: 'secondWave', startWave: true, run: true, until: waveCleared(2) },
-      { say: 'ownChoice', build: 'any', tapTowers: true, until: towersBuilt(4) },
+      { say: 'ownChoice', build: 'any', tapTowers: true, until: towersBuilt(3) },
       { say: 'ready', build: 'any', tapTowers: true, button: WORDS.startLastWave },
       { say: 'lastWave', startWave: true, run: true, build: 'any', tapTowers: true },
     ],
@@ -947,7 +959,9 @@ class MapScene extends Phaser.Scene {
     this.grid = this.map.grid;
     // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
     // so every game starts with the map's original waves.
-    this.waves = this.map.waves.map(copyWave);
+    // STEP 20: some tutorials have an opening, which the player is meant to lose
+    this.opening = this.map.opening && !data.skipOpening ? this.map.opening : null;
+    this.waves = (this.opening || this.map).waves.map(copyWave);
 
     // STEP 11: every game starts with its own copy of the factors, all at 1
     this.factors = { ...START_FACTORS };
@@ -1063,9 +1077,10 @@ class MapScene extends Phaser.Scene {
     this.pauseCard = null;
   }
 
-  // Start this map again, in the same mode, without repeating the mode's intro
-  playAgain() {
-    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true });
+  // Start this map again, in the same mode, without repeating the mode's intro.
+  // STEP 20: a tutorial's opening isn't repeated either, once the player has seen it.
+  playAgain(skipOpening = this.opening === null) {
+    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true, skipOpening });
   }
 
   // ---------------------------------------------------------
@@ -1095,7 +1110,7 @@ class MapScene extends Phaser.Scene {
   // Move on to the next step and show its message
   nextStep() {
     this.stepNumber++;
-    this.step = this.map.steps[this.stepNumber];
+    this.step = (this.opening || this.map).steps[this.stepNumber];
     const step = this.step;
     this.messageText.setVisible(false);   // such as "Tap again to build"
     const hasButton = step.button !== undefined;
@@ -1731,25 +1746,29 @@ class MapScene extends Phaser.Scene {
     }
     const colour = won ? 0x1b5e20 : 0xb71c1c;
     const cx = this.mapWidth / 2, cy = this.mapHeight / 2;
-    this.add.rectangle(cx, cy, tutorial ? 800 : 560, 260, colour, 0.95).setDepth(30).setInteractive();
-    this.add.text(cx, cy - 70, words, {
+    this.add.rectangle(cx, cy, tutorial ? 800 : 560, 280, colour, 0.95).setDepth(30).setInteractive();
+    this.add.text(cx, cy - 95, words, {
       fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: '#ffffff',
     }).setOrigin(0.5).setDepth(31);
     // STEP 18: a last word about the mode, if it has one
     const lastWords = won ? (tutorial ? this.map.words.done : this.mode.wonWords)
-                         : (tutorial ? WORDS.tutorialLost : this.mode.lostWords);
+                         : (tutorial ? (this.opening ? this.map.words.openingLost : WORDS.tutorialLost)
+                                     : this.mode.lostWords);
     if (lastWords) {
-      this.add.text(cx, cy - 25, lastWords, { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
-        .setOrigin(0.5).setDepth(31);
+      this.add.text(cx, cy - 22, lastWords, {
+        fontFamily: FONT, fontSize: '20px', color: '#ffffff', align: 'center',
+        wordWrap: { width: tutorial ? 760 : 540 },
+      }).setOrigin(0.5).setDepth(31);
     }
     // STEP 19: after winning a tutorial, the first button goes on to the next one, if there is one
     const tutorials = Object.keys(TUTORIALS);
     const nextKey = tutorial && won ? tutorials[tutorials.indexOf(this.mapKey) + 1] : undefined;
-    const again = makeButton(this, cx - 130, cy + 50, 230, 70, nextKey ? WORDS.nextTutorial : 'Play again', 32);
-    const choose = makeButton(this, cx + 130, cy + 50, 230, 70, 'Choose map', 32);
+    const again = makeButton(this, cx - 130, cy + 65, 230, 70,
+      nextKey ? WORDS.nextTutorial : (this.opening ? WORDS.tryAgain : 'Play again'), 32);
+    const choose = makeButton(this, cx + 130, cy + 65, 230, 70, 'Choose map', 32);
     again.on('pointerdown', () => {
       if (nextKey) this.scene.start('MapScene', { mapKey: nextKey });
-      else this.playAgain();
+      else this.playAgain(true);   // after the opening, go on to the tutorial itself
     });
     choose.on('pointerdown', () => this.scene.start('ChooseMapScene'));
   }
