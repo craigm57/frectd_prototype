@@ -65,7 +65,8 @@ const WORDS = {
   tutorialNudges: {
     readFirst: 'Read the message first, then tap its button',
     watch: 'Just watch for now',
-    flashingSquare: 'Tap a flashing square',
+    onlySquare: 'Tap the flashing square',        // when only one square is flashing
+    flashingSquare: 'Tap one of the flashing squares',
     tapFlashing: 'Tap what\'s flashing first',
     pickFirst: 'Pick the flashing tower in the side panel first',
   },
@@ -115,7 +116,8 @@ const WORDS = {
     ownChoice: 'Now it\'s your turn to choose. Select any tower you can afford and build it. Green ' +
                'means it can go there, red means it can\'t. A tower near the ED can help anyone the ' +
                'others miss.',
-    ready: 'Build more if you like. When you\'re ready, start the last wave.',
+    ready: 'The last wave brings a new type of casualty, with yellow discs: people with a sprain or who have fainted. ' +
+           'They walk slowly. Build more if you like, then start the wave.',
     lastWave: 'This is the biggest wave yet. Remember: You can continue to build and place towers ' +
               'during a wave as you earn more care points.',
     done: 'You know which towers can go where. Bends are often the best places.',
