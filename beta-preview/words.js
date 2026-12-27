@@ -24,7 +24,7 @@ const WORDS = {
       words: 'You\'re a pre-hospital provider, and the medical cover you put in place will make a crucial ' +
              'difference. If too many people reach A&E untreated, its capacity will be used up - ' +
              '"ED overwhelmed!"\n\n' +
-             'Treat the casualties before they reach ED by placing first aid tents, cycle responders, ' +
+             'Treat the casualties before they reach ED by deploying first aid tents, cycle responders, ' +
              'response vehicles and ambulances along the route.',
     },
   ],
@@ -33,11 +33,11 @@ const WORDS = {
   howToPlay: {
     title: 'How to play',
     rules: [
-      'Pick a unit in the side panel, then tap a square to see its reach. Tap again to build it.',
+      'Pick a unit in the side panel, then tap a square to see its reach. Tap again to deploy it.',
       'Units treat anyone inside their circle. The red bar shows how much treatment a person still needs.',
       'Treating someone fully earns care points. Spend these on more units.',
       'Anyone who reaches the ED uses up capacity: the more treatment they still need, the more they use. When ED capacity reaches 0, you lose.',
-      'Tap a unit you\'ve built to see its range circle and select its treatment priority.',
+      'Tap a unit you\'ve deployed to see its range circle and select its treatment priority.',
     ],
     casualtiesTitle: 'Casualty types in order of severity',
     casualtiesNote: 'The two most severe types get worse again when nobody is treating them.',
@@ -83,17 +83,17 @@ const WORDS = {
     openingLost: 'Even minor cuts can overwhelm the ED when nobody treats them. Let\'s try again!',
     tapSquare: 'You\'ll need a first aid tent. Tap the flashing square to see how far a tent can ' +
                'reach.',
-    tapAgain: 'The circle shows its reach. Tap the same square again to build the tent.',
+    tapAgain: 'The circle shows its reach. Tap the same square again to deploy the tent.',
     carePoints: 'That tent cost 50 care points. This is how many you have left.',
     firstWave: 'Here come three people with minor cuts. The red bars show how much treatment they ' +
                'need. Your tent treats them by itself.',
     earned: 'Well done! Everyone you fully treat earns you care points. People who had worse ' +
             'injuries earn you more.',
     keepWatching: 'Two more to go.',
-    secondTent: 'Here comes the wave that overwhelmed the ED. Build a second tent here, to treat ' +
+    secondTent: 'Here comes the wave that overwhelmed the ED. Deploy a second tent here, to treat ' +
                 'anyone the first one misses.',
     lastWave: 'Now watch your two tents work together.',
-    done: 'You know how to build units, earn care points, and protect your ED!',
+    done: 'You know how to deploy units, earn care points, and protect your ED!',
   },
 
   intermediate: {
@@ -103,22 +103,22 @@ const WORDS = {
              'grass, and there isn\'t much of it here.',
     pickCycle: 'A cycle responder could wait on open grass but crucially it can also go many places ' +
                'where a tent can\'t. Tap it to select.',
-    narrow: 'The boulders mark narrow ground, where only a cycle fits. Build your cycle responder ' +
+    narrow: 'The boulders mark narrow ground, where only a cycle fits. Deploy your cycle responder ' +
             'on the flashing square, with two taps.',
     firstWave: 'Cycle responders are cheap, but each one works alone. That makes them slower than a ' +
                'tent.',
     pickRrv: 'Next, a Rapid Response Vehicle (RRV). This unit works as fast as a tent, but can go ' +
              'on rough ground too. Tap it to select.',
     rough: 'This is rough ground. At a corner location, the path bends round a unit, so people ' +
-           'stay in reach for longer. Build your RRV on a flashing square.',
+           'stay in reach for longer. Deploy your RRV on a flashing square.',
     secondWave: 'The walking wounded have orange discs. They\'re on their feet, but need more ' +
                 'treatment than the casualties with minor cuts.',
-    ownChoice: 'Now it\'s your turn to choose. Select any unit you can afford and build it. Green ' +
+    ownChoice: 'Now it\'s your turn to choose. Select any unit you can afford and deploy it. Green ' +
                'means it can go there, red means it can\'t. A unit near the ED can help anyone the ' +
                'others miss.',
     ready: 'The last wave brings a new type of casualty, with yellow discs: people with a sprain or who have fainted. ' +
-           'They walk slowly. Build more if you like, then start the wave.',
-    lastWave: 'This is the biggest wave yet. Remember: You can continue to build and place units ' +
+           'They walk slowly. Deploy more units if you like, then start the wave.',
+    lastWave: 'This is the biggest wave yet. Remember: You can continue to deploy units ' +
               'during a wave as you earn more care points.',
     done: 'You know which units can go where. Bends are often the best places.',
   },
@@ -130,12 +130,12 @@ const WORDS = {
              'You also have more care points than usual.',
     pickAmbulance: 'An ambulance costs the most, but it has a crew of three, treats fast and ' +
                    'reaches furthest. Tap to select it.',
-    buildAmbulance: 'Placed between two sections of the path, it can reach people twice. Build it ' +
+    buildAmbulance: 'Placed between two sections of the path, it can reach people twice. Deploy it ' +
                     'on the flashing square.',
     firstWave: 'Look out for the stretcher case, with a red rectangle background. They move more ' +
                'slowly, need much more treatment, and get worse when nobody is treating them.',
     pickTent: 'You\'ve earned enough for a tent. Tap it to pick it.',
-    buildTent: 'Build it further along the path, to treat anyone the ambulance misses.',
+    buildTent: 'Deploy it further along the path, to treat anyone the ambulance misses.',
     tapTower: 'By default, both units are prioritising whoever is first: the casualty nearest the ' +
               'ED. But different units might do better with different jobs. Tap your ambulance.',
     chooseWeakest: 'Now, in the side bar, select Weakest. The treatment priority for this ambulance ' +
@@ -146,11 +146,11 @@ const WORDS = {
                 'goes to them first, and the tent treats the others.',
     tradeOff: 'If you can\'t treat everyone, letting a minor cut through uses up much less of the ' +
               'ED\'s capacity than letting a stretcher case through.',
-    ownChoice: 'Now build another unit to help. You can tap it afterwards to choose who it treats ' +
+    ownChoice: 'Now deploy another unit to help. You can tap it afterwards to choose who it treats ' +
                'first.',
-    ready: 'Build more or change who your units treat first. When you\'re ready, start the last ' +
+    ready: 'Deploy more units or change who your units treat first. When you\'re ready, start the last ' +
            'wave.',
-    lastWave: 'This is the last group. You can still build while they walk past.',
+    lastWave: 'This is the last group. You can still deploy units while they walk past.',
     done: 'You\'re familiar with all the resources you have and how to set their priorities. You\'re ' +
           'ready to play a full map. But watch out for the most severe casualty - the cardiac ' +
           'arrest.',
