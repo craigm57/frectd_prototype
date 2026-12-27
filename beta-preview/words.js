@@ -71,29 +71,28 @@ const WORDS = {
     pickFirst: 'Pick the flashing unit in the side panel first',
   },
 
-  basic: {
-    name: 'Basic Tutorial',
-    place: 'School sports day',
-    welcome: 'Welcome to the school sports day! Anyone who gets hurt walks along this path to the ' +
-             'ED. Your job is to treat them on the way.',
-    edCapacity: 'This is the ED\'s capacity. When a casualty arrives, the amount of treatment they ' +
-                'still need is deducted from this. If it reaches 0, you lose.',
-    nobody: 'There are no units yet, so nobody gets treated. Watch the ED\'s capacity in the side ' +
-            'panel.',
-    openingLost: 'Even minor cuts can overwhelm the ED when nobody treats them. Let\'s try again!',
-    tapSquare: 'You\'ll need a first aid tent. Tap the flashing square to see how far a tent can ' +
-               'reach.',
-    tapAgain: 'The circle shows its reach. Tap the same square again to deploy the tent.',
-    carePoints: 'That tent cost 50 care points. This is how many you have left.',
-    firstWave: 'Here come three people with minor cuts. The red bars show how much treatment they ' +
-               'need. Your tent treats them by itself.',
-    earned: 'Well done! Everyone you fully treat earns you care points. People who had worse ' +
-            'injuries earn you more.',
-    keepWatching: 'Two more to go.',
-    secondTent: 'Here comes the wave that overwhelmed the ED. Deploy a second tent here, to treat ' +
-                'anyone the first one misses.',
-    lastWave: 'Now watch your two tents work together.',
-    done: 'You know how to deploy units, earn care points, and protect your ED!',
+  // Said at the end of every level
+  levels: {
+    won: 'ED protected!',
+    capacityLeft: 'ED capacity left: ',
+    starsMean: 'The more ED capacity left, the more stars',
+    playAgain: 'Play again',
+    tryItOut: 'Try it out',
+    lost: 'Try more tents, or different squares.',
+  },
+
+  // Level messages have room for one line, or about 75 letters
+  level1: {
+    name: 'Level 1: School sports day',
+    welcome: 'People are getting hurt at sports day. Treat them before they reach the ED!',
+    tapHere: 'Tap here',
+    tapAgain: 'Tap again to deploy',
+    deployMore: 'More people are coming. Deploy tents wherever you like.',
+    bigGroup: 'Last wave: a big group!',
+    loss: 'Untreated injuries use up ED capacity',   // the first time somebody gets past
+    unlockedTitle: 'Unlocked: Cycle Response Unit!',
+    unlockedWords: 'Fits where tents can\'t: narrow and rough ground.',
+    unlockedGround: ['Narrow', 'Rough'],
   },
 
   intermediate: {

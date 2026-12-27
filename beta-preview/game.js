@@ -22,6 +22,8 @@
 //  STEP 18: hard modes, chosen on the start screen: Remote Medic and Working Hours Directive
 //  STEP 19: a pause button, an intro, a "How to play" card and three tutorials.
 //           Their words are in words.js, which index.html loads before this file.
+//  STEP 22: Level 1 replaces the Basic Tutorial. The player chooses where most of the
+//           tents go, and the level ends with stars and an "Unlocked!" card.
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -36,7 +38,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 7';
+const VERSION = 'v0.3 test 8';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -481,18 +483,25 @@ const TOWER_TYPES = {
 //   towers:      which towers are in the side panel
 //   startTower:  which one is picked at first
 //   steps:       what happens, one step at a time
-//   opening:     { waves, steps } to play before the tutorial proper. The player is meant
-//                to lose it. "Try again" then starts the tutorial itself (leave out for none).
+//   stars:       (levels only) the ED capacity that must be left for [two, three] stars
+//   unlocks:     (levels only) what the "Unlocked!" card shows after a win:
+//                { picture, ground }, where ground lists the pictures of the squares it opens up
+//   tryAgain:    (levels only) where a new try begins, so that nobody repeats the instructions:
+//                { step, wave, points, towers }
 //
-//  The bottom two rows are left empty, because the messages go there.
+//  The bottom two rows of a tutorial are left empty, because the messages go there.
+//  A level's messages only cover the bottom row.
 //
 //  Each step can have:
-//   say:       the message to show (its name in words.js)
+//   say:       the message to show (its name in words.js). Leave it out for no message.
+//   label:     a few words beside the flashing square (their name in words.js)
+//   startButton: true = show the "Start wave" button, so the player decides when to go on
 //   button:    the words on the button that ends the step
 //   until:     or a check that ends the step by itself, as soon as it gives back true
 //   startWave: true = send in the next wave when this step begins
 //   run:       true = casualties walk during this step. Otherwise the game stands still.
-//   point:     what flashes: { squares } or { panel } (see tutorialTargets)
+//   point:     what flashes: { squares } or { panel } (see tutorialTargets).
+//              With pointUntil, a check like the ones below, it stops flashing sooner.
 //   build:     which tower the player may build: a type, or 'any'
 //   squares:   the only squares they may build it on (leave out for anywhere)
 //   tapTowers: true = the player may tap a placed tower to open its menu
@@ -503,14 +512,15 @@ const towersBuilt = count => game => game.towers.length >= count;
 const waveCleared = number => game => game.waveNumber > number;
 const towerPicked = type => game => game.selectedTower === type;
 
-// The wave that overwhelms the ED at the start of the Basic Tutorial, and comes back at the end
-const BIG_BASIC_WAVE = { gap: 1.2, list: many('minor_cut', 10) };
+// Has the player started the wave that was waiting for them?
+const waveStarted = game => !game.waitingToStart;
 
 const TUTORIALS = {
-  basic: {
-    name: WORDS.basic.name,
-    words: WORDS.basic,
-    startPoints: 100,
+  // STEP 22: the first level. After two guided taps the player is on their own.
+  level1: {
+    name: WORDS.level1.name,
+    words: WORDS.level1,
+    startPoints: 125,   // enough for two tents. A third needs points earned in play.
     towers: ['tent_simple'],
     startTower: 'tent_simple',
     grid: [
@@ -528,27 +538,23 @@ const TUTORIALS = {
     hospital: { image: 'hospital_tall', col: 14, row: 4 },
     blocks: [],
     waves: [
-      { gap: 2.0, list: many('minor_cut', 3) },
-      BIG_BASIC_WAVE,
+      { gap: 2.0, list: many('minor_cut', 3) },    // one tent treats everyone
+      { gap: 1.5, list: many('minor_cut', 6) },    // one tent just misses somebody
+      { gap: 0.8, list: many('minor_cut', 16) },   // one tent alone loses
     ],
-    opening: {
-      waves: [BIG_BASIC_WAVE],
-      steps: [
-        { say: 'welcome', button: WORDS.next, point: { squares: [[14, 4, 2, 3]] } },
-        { say: 'edCapacity', button: WORDS.next, point: { panel: 'ed' } },
-        { say: 'nobody', startWave: true, run: true, point: { panel: 'ed' } },
-      ],
-    },
+    stars: [300, 450],
+    unlocks: { picture: 'cycle_responder', ground: ['narrow_earth_corners', 'rough_earth'] },
+    tryAgain: { step: 3, wave: 2, points: 84, towers: [['tent_simple', 6, 2]] },
     steps: [
-      { say: 'tapSquare', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] },
+      { say: 'welcome', label: 'tapHere', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] },
         until: game => game.pendingTile || game.towers.length > 0 },
-      { say: 'tapAgain', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] }, until: towersBuilt(1) },
-      { say: 'carePoints', button: WORDS.next, point: { panel: 'care' } },
-      { say: 'firstWave', startWave: true, run: true, until: game => game.carePoints > 50 },
-      { say: 'earned', button: WORDS.next, point: { panel: 'care' } },
-      { say: 'keepWatching', run: true, until: waveCleared(1) },
-      { say: 'secondTent', build: 'tent_simple', squares: [[8, 4]], point: { squares: [[8, 4]] }, until: towersBuilt(2) },
-      { say: 'lastWave', startWave: true, run: true },
+      { label: 'tapAgain', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] }, until: towersBuilt(1) },
+      { startWave: true, run: true, build: 'any', until: waveCleared(1) },
+      { say: 'deployMore', build: 'any', startButton: true, point: { panel: 'tent_simple' }, pointUntil: towersBuilt(2),
+        until: waveStarted },
+      { run: true, build: 'any', until: waveCleared(2) },
+      { say: 'bigGroup', build: 'any', startButton: true, until: waveStarted },
+      { run: true, build: 'any' },
     ],
   },
 
@@ -881,7 +887,7 @@ class ChooseMapScene extends Phaser.Scene {
     // STEP 19: the tutorials always use the normal mode
     heading(80, WORDS.startScreen.tutorials);
     Object.keys(TUTORIALS).forEach((key, i) => {
-      const box = makeButton(this, width / 2 + (i - 1) * 392, 146, 376, 64, TUTORIALS[key].name, 1);
+      const box = makeButton(this, width / 2 + (i - 1) * 392, 146, 376, 64, TUTORIALS[key].name, 1, 24);
       box.setFillStyle(0x1565c0);
       box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
     });
@@ -975,9 +981,9 @@ class MapScene extends Phaser.Scene {
     this.grid = this.map.grid;
     // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
     // so every game starts with the map's original waves.
-    // STEP 20: some tutorials have an opening, which the player is meant to lose
-    this.opening = this.map.opening && !data.skipOpening ? this.map.opening : null;
-    this.waves = (this.opening || this.map).waves.map(copyWave);
+    this.waves = this.map.waves.map(copyWave);
+    // STEP 22: after a level's first try, start from its "tryAgain" point instead of the beginning
+    this.checkpoint = data.fromCheckpoint ? this.map.tryAgain : null;
 
     // STEP 11: every game starts with its own copy of the factors, all at 1
     this.factors = { ...START_FACTORS };
@@ -1035,7 +1041,7 @@ class MapScene extends Phaser.Scene {
 
     // STEP 5: get ready for the first wave
     this.gameOver = false;
-    this.waveNumber = 0;        // 0 means "before wave 1"
+    this.waveNumber = this.checkpoint ? this.checkpoint.wave - 1 : 0;   // 0 means "before wave 1"
     this.remarkCount = 0;       // STEP 18: how many times the inspector has spoken...
     this.firstBreakDone = false;
     this.remarkWait = 0;        // ...and seconds until they may speak again
@@ -1049,6 +1055,13 @@ class MapScene extends Phaser.Scene {
     // STEP 19: begin the tutorial, if this map is one
     this.step = null;
     this.stepNumber = -1;
+    this.lossExplained = false;   // STEP 22: has the player been told what using up capacity means?
+    if (this.checkpoint) {
+      for (const [type, col, row] of this.checkpoint.towers) this.buildTower(type, col, row);
+      this.carePoints = this.checkpoint.points;
+      this.stepNumber = this.checkpoint.step - 1;   // nextStep() adds 1
+      this.updatePanel();
+    }
     if (this.map.steps) this.startTutorial();
   }
 
@@ -1094,9 +1107,9 @@ class MapScene extends Phaser.Scene {
   }
 
   // Start this map again, in the same mode, without repeating the mode's intro.
-  // STEP 20: a tutorial's opening isn't repeated either, once the player has seen it.
-  playAgain(skipOpening = this.opening === null) {
-    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true, skipOpening });
+  // STEP 22: a level can start from its "tryAgain" point, to skip the instructions.
+  playAgain(fromCheckpoint = false) {
+    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true, fromCheckpoint });
   }
 
   // ---------------------------------------------------------
@@ -1106,9 +1119,11 @@ class MapScene extends Phaser.Scene {
     // A drawing layer for the flashing outlines
     this.tutorialGlow = this.add.graphics().setDepth(36);
 
-    // The message strip, along the bottom two rows of the map
-    const width = this.mapWidth - 16, height = 2 * TILE - 16;
-    const x = this.mapWidth / 2, y = this.mapHeight - TILE;
+    // The message strip, along the bottom two rows of the map (one row in a level, which
+    // has shorter messages, so that the player can use more of the grass)
+    const stripRows = this.map.stars ? 1 : 2;
+    const width = this.mapWidth - 16, height = stripRows * TILE - (stripRows === 1 ? 6 : 16);
+    const x = this.mapWidth / 2, y = this.mapHeight - stripRows * TILE / 2;
     this.strip = this.add.rectangle(x, y, width, height, 0x1e2a24, 0.96)
       .setStrokeStyle(3, 0xffd54f, 0.9).setDepth(30).setInteractive();
     this.stripWords = this.add.text(x - width / 2 + 20, y, '', { ...CARD_WORDS, fontSize: '23px', lineSpacing: 4 })
@@ -1120,20 +1135,44 @@ class MapScene extends Phaser.Scene {
       fontFamily: FONT, fontSize: '24px', fontStyle: 'bold', color: '#ffffff',
     }).setOrigin(0.5).setDepth(32);
 
+    // STEP 22: a level's title, at the top until the first unit is deployed
+    this.levelTitle = this.map.stars && !this.checkpoint
+      ? this.add.text(this.mapWidth / 2, TILE / 2, this.map.name, {
+        fontFamily: FONT, fontSize: '32px', fontStyle: 'bold', color: '#ffffff', stroke: '#1e2a24', strokeThickness: 7,
+      }).setOrigin(0.5).setDepth(20)
+      : null;
+
+    // The few words beside a flashing square
+    this.stepLabel = this.add.text(0, 0, '', {
+      fontFamily: FONT, fontSize: '26px', fontStyle: 'bold', color: '#1e2a24',
+      backgroundColor: '#ffd54f', padding: { x: 12, y: 8 },
+    }).setOrigin(1, 0.5).setDepth(36);
+
     this.nextStep();
   }
 
   // Move on to the next step and show its message
   nextStep() {
     this.stepNumber++;
-    this.step = (this.opening || this.map).steps[this.stepNumber];
+    this.step = this.map.steps[this.stepNumber];
     const step = this.step;
     this.messageText.setVisible(false);   // such as "Tap again to deploy"
     const hasButton = step.button !== undefined;
-    this.stripWords.setText(this.map.words[step.say]);
+    this.strip.setVisible(step.say !== undefined);
+    this.stripWords.setText(step.say ? this.map.words[step.say] : '');
     this.stripWords.setWordWrapWidth(this.strip.width - (hasButton ? 230 : 40));   // leave room for the button
     this.stripButton.setVisible(hasButton);
     this.stripLabel.setText(hasButton ? step.button : '');
+    if (this.levelTitle && this.towers.length > 0) this.levelTitle.setVisible(false);
+    this.stepLabel.setVisible(step.label !== undefined);
+    if (step.label) {
+      const [col, row] = step.point.squares[0];
+      this.stepLabel.setText(this.map.words[step.label]).setPosition(col * TILE - 14, row * TILE + TILE / 2);
+    }
+    if (this.startBox) {
+      this.startBox.setVisible(step.startButton === true);
+      this.startLabel.setVisible(step.startButton === true);
+    }
     if (step.startWave) this.startWaveNow();
   }
 
@@ -1164,7 +1203,7 @@ class MapScene extends Phaser.Scene {
   // The boxes to flash for this step, as a list of { x, y, width, height }
   tutorialTargets() {
     const point = this.step.point;
-    if (!point) return [];
+    if (!point || (this.step.pointUntil && this.step.pointUntil(this))) return [];
     // Squares on the map: [column, row], or [column, row, width, height] for a bigger area
     if (point.squares) {
       // (a square stops flashing once it has a tower)
@@ -1286,6 +1325,7 @@ class MapScene extends Phaser.Scene {
     // At the end we move it all to the right of the map and scale it, in one go.
     const left = 0;
     const alreadyThere = this.children.list.length;   // how many things are on screen so far
+    this.startBox = null;   // forget the button of the game before this one
 
     // The dark background. setInteractive() makes it "catch" taps, so tapping
     // the panel never builds a tower.
@@ -1307,7 +1347,7 @@ class MapScene extends Phaser.Scene {
     }).setDepth(20);
 
     this.createTowerMenu(left + 6, 146);
-    if (this.mode.placeBetweenWavesOnly) this.createStartButton(left + 6, 506);   // STEP 18
+    if (this.hasStartButton()) this.createStartButton(left + 6, 506);   // STEP 18
     this.createTargetMenu(left + 6, 146);   // STEP 8: hidden until a placed tower is tapped
 
     // STEP 9: gather up everything we just made into one container
@@ -1319,7 +1359,7 @@ class MapScene extends Phaser.Scene {
   createTowerMenu(left, top) {
     this.menuButtons = [];
     // STEP 18: slightly shorter buttons if the "Start wave" button has to fit below them
-    const short = this.mode.placeBetweenWavesOnly;
+    const short = this.hasStartButton();
     const width = PANEL_WIDTH - 12, height = short ? 65 : 80, gap = 6;
     const types = [...(this.map.towers || Object.keys(TOWER_TYPES))];   // STEP 19: tutorials offer fewer
     types.sort((a, b) => TOWER_TYPES[a].cost - TOWER_TYPES[b].cost);
@@ -1347,7 +1387,12 @@ class MapScene extends Phaser.Scene {
     this.refreshMenu();
   }
 
-  // STEP 18: Remote Medic's "Start wave" button, at the bottom of the panel
+  // Does this game need a "Start wave" button? Remote Medic does, and so do the levels.
+  hasStartButton() {
+    return this.mode.placeBetweenWavesOnly === true || this.map.stars !== undefined;
+  }
+
+  // STEP 18: the "Start wave" button, at the bottom of the panel
   createStartButton(left, top) {
     const width = PANEL_WIDTH - 12, height = 64;
     this.startBox = this.add.rectangle(left, top, width, height, 0x2e7d4f)
@@ -1616,7 +1661,7 @@ class MapScene extends Phaser.Scene {
     }
     this.waveText.setText(words);
     this.refreshMenu();   // grey out towers you can't afford
-    if (this.mode.placeBetweenWavesOnly) this.refreshStartButton();   // STEP 18
+    if (this.startBox) this.refreshStartButton();   // STEP 18
     if (this.openTower) this.refreshTargetMenu();   // STEP 15: and an upgrade you can't afford
   }
 
@@ -1772,18 +1817,117 @@ class MapScene extends Phaser.Scene {
     this.updatePanel();
   }
 
+  // ---------------------------------------------------------
+  //  STEP 22: levels
+  // ---------------------------------------------------------
+
+  // Somebody reached the ED and still needed treatment: flash the number in the side panel
+  // and show how much was lost. The first time, explain it too.
+  showLoss(lost) {
+    const box = this.edText.getBounds();
+    const flash = this.add.rectangle(box.centerX, box.centerY, box.width + 12, box.height + 6)
+      .setStrokeStyle(4, 0xff5252).setDepth(36);
+    this.tweens.add({ targets: flash, alpha: 0, duration: 250, yoyo: true, repeat: 2, onComplete: () => flash.destroy() });
+    const door = tileCentre([this.map.hospital.col, this.map.hospital.row]);
+    const minus = this.add.text(door.x, door.y - 40, '-' + lost, {
+      fontFamily: FONT, fontSize: '40px', fontStyle: 'bold', color: '#ffffff', stroke: '#b71c1c', strokeThickness: 8,
+    }).setOrigin(0.5).setDepth(36);
+    this.tweens.add({ targets: minus, y: minus.y - 40, alpha: 0, delay: 500, duration: 900, onComplete: () => minus.destroy() });
+    if (!this.lossExplained) this.showMessage(this.map.words.loss, true, 5000);
+    this.lossExplained = true;
+  }
+
+  // How many stars has the player earned? Any win gets at least one.
+  starsEarned() {
+    return 1 + this.map.stars.filter(needed => this.edCapacity >= needed).length;
+  }
+
+  // The card after winning a level: the stars pop up one after another
+  openStars() {
+    const words = WORDS.levels;
+    const earned = this.starsEarned();
+    const card = openCard(this, 860, 480, () => {
+      this.add.text(0, -186, words.won, { ...CARD_TITLE, fontSize: '46px' }).setOrigin(0.5);
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * 150, y = i === 1 ? -78 : -62;
+        this.add.star(x, y, 5, 27, 62, 0x3a4a42).setStrokeStyle(3, 0x55665d);   // the empty place
+        if (i < earned) this.popStar(this.add.star(x, y, 5, 27, 62, 0xffd54f).setStrokeStyle(4, 0xfff3c4), 300 + i * 450);
+      }
+      this.add.text(0, 38, words.capacityLeft + this.edCapacity, { ...CARD_WORDS, fontSize: '28px', fontStyle: 'bold' })
+        .setOrigin(0.5);
+      this.add.text(0, 80, words.starsMean, { ...CARD_WORDS, fontSize: '23px' }).setOrigin(0.5);
+      makeButton(this, -170, 172, 300, 76, words.playAgain, 1).on('pointerdown', () => this.playAgain(true));
+      const next = makeButton(this, 170, 172, 300, 76, WORDS.next, 1).setFillStyle(0x2e7d4f);
+      next.on('pointerdown', () => { card.destroy(); this.openUnlocked(); });
+    });
+    this.burstOfCrosses(card, earned);
+  }
+
+  // The "Unlocked!" card: a big picture, one line, and the ground it can use
+  openUnlocked() {
+    const words = this.map.words;
+    const { picture, ground } = this.map.unlocks;
+    openCard(this, 1000, 540, () => {
+      this.add.text(0, -222, words.unlockedTitle, { ...CARD_TITLE, fontSize: '42px' }).setOrigin(0.5);
+      [[-400, -60, 30], [-330, -150, 20], [-440, 40, 18], [400, -60, 30], [330, -150, 20], [440, 40, 18]].forEach(([x, y, size], i) =>
+        this.popStar(this.add.star(x, y, 5, size * 0.45, size, 0xffd54f), 200 + i * 120));
+      this.add.circle(-150, -70, 108, 0x2e7d4f).setStrokeStyle(5, 0xffd54f);
+      this.popStar(this.add.image(-150, -70, picture).setDisplaySize(170, 170), 0);
+      ground.forEach((name, i) => {
+        const x = 90 + i * 150;
+        this.add.image(x, -86, name).setDisplaySize(120, 120);
+        this.add.rectangle(x, -86, 120, 120).setStrokeStyle(3, 0xffffff, 0.8);
+        this.add.text(x, -8, words.unlockedGround[i], { ...CARD_WORDS, fontSize: '24px', fontStyle: 'bold' }).setOrigin(0.5, 0);
+      });
+      this.add.text(0, 92, words.unlockedWords, { ...CARD_WORDS, fontSize: '29px', align: 'center', wordWrap: { width: 900 } })
+        .setOrigin(0.5);
+      const levels = Object.keys(TUTORIALS);
+      const nextKey = levels[levels.indexOf(this.mapKey) + 1];
+      makeButton(this, 0, 200, 320, 80, WORDS.levels.tryItOut, 1).setFillStyle(0x2e7d4f)
+        .on('pointerdown', () => this.scene.start('MapScene', { mapKey: nextKey }));
+    });
+  }
+
+  // Make something pop up from nothing, after a wait in milliseconds
+  popStar(thing, wait) {
+    const { scaleX, scaleY } = thing;
+    thing.setScale(0);
+    this.tweens.add({ targets: thing, scaleX, scaleY, delay: wait, duration: 380, ease: 'Back.easeOut' });
+  }
+
+  // Small green crosses that fly out from the middle of the stars card
+  burstOfCrosses(card, stars) {
+    for (let i = 0; i < stars * 8; i++) {
+      const angle = Math.random() * 2 * Math.PI, far = 180 + Math.random() * 260;
+      const cross = this.add.text(0, -70, '+', { fontFamily: FONT, fontSize: '44px', fontStyle: 'bold', color: '#4cd07d' })
+        .setOrigin(0.5).setAlpha(0);
+      card.add(cross);
+      this.tweens.add({
+        targets: cross, x: Math.cos(angle) * far, y: -70 + Math.sin(angle) * far * 0.6,
+        alpha: { from: 1, to: 0 }, delay: 300 + Math.floor(i / 8) * 450, duration: 1100, ease: 'Quad.easeOut',
+        onComplete: () => cross.destroy(),
+      });
+    }
+  }
+
   // Win or lose: freeze the game and show a big message with two buttons
   endGame(won) {
     this.gameOver = true;
     this.closeTargetMenu();
     this.previewCircle.setVisible(false);
     this.previewImage.setVisible(false);
+    this.messageText.setVisible(false);
     const tutorial = this.map.steps !== undefined;   // STEP 19
     let words = won ? 'All waves cleared!' : 'ED overwhelmed';
     if (tutorial) {
       if (won) words = this.map.name + WORDS.tutorialDone;
       this.tutorialGlow.clear();
-      for (const thing of [this.strip, this.stripWords, this.stripButton, this.stripLabel]) thing.setVisible(false);
+      for (const thing of [this.strip, this.stripWords, this.stripButton, this.stripLabel, this.stepLabel]) thing.setVisible(false);
+    }
+    const level = this.map.stars !== undefined;   // STEP 22
+    if (level && won) {
+      this.openStars();
+      return;
     }
     const colour = won ? 0x1b5e20 : 0xb71c1c;
     const cx = this.mapWidth / 2, cy = this.mapHeight / 2;
@@ -1793,11 +1937,11 @@ class MapScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(31);
     // STEP 18: a last word about the mode, if it has one
     const lastWords = won ? (tutorial ? this.map.words.done : this.mode.wonWords)
-                         : (tutorial ? (this.opening ? this.map.words.openingLost : WORDS.tutorialLost)
+                         : (tutorial ? (level ? WORDS.levels.lost : WORDS.tutorialLost)
                                      : this.mode.lostWords);
     if (lastWords) {
       this.add.text(cx, cy - 22, lastWords, {
-        fontFamily: FONT, fontSize: '20px', color: '#ffffff', align: 'center',
+        fontFamily: FONT, fontSize: level ? '26px' : '20px', color: '#ffffff', align: 'center',
         wordWrap: { width: tutorial ? 760 : 540 },
       }).setOrigin(0.5).setDepth(31);
     }
@@ -1805,11 +1949,11 @@ class MapScene extends Phaser.Scene {
     const tutorials = Object.keys(TUTORIALS);
     const nextKey = tutorial && won ? tutorials[tutorials.indexOf(this.mapKey) + 1] : undefined;
     const again = makeButton(this, cx - 130, cy + 65, 230, 70,
-      nextKey ? WORDS.nextTutorial : (this.opening ? WORDS.tryAgain : 'Play again'), 32);
+      nextKey ? WORDS.nextTutorial : (level ? WORDS.tryAgain : 'Play again'), 32);
     const choose = makeButton(this, cx + 130, cy + 65, 230, 70, 'Choose map', 32);
     again.on('pointerdown', () => {
       if (nextKey) this.scene.start('MapScene', { mapKey: nextKey });
-      else this.playAgain(true);   // after the opening, go on to the tutorial itself
+      else this.playAgain(level);   // a level skips its instructions the second time
     });
     choose.on('pointerdown', () => this.scene.start('ChooseMapScene'));
   }
@@ -2186,7 +2330,8 @@ class MapScene extends Phaser.Scene {
       patient.healed = true;
       this.carePoints += patient.reward;   // earn care points
       // A green "+" floats up where they were
-      const plus = this.add.text(patient.x, patient.y - 20, '+', {
+      // (STEP 22: in a level it says how many care points they earned)
+      const plus = this.add.text(patient.x, patient.y - 20, '+' + (this.map.stars ? patient.reward : ''), {
         fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#1a9e3a',
       }).setOrigin(0.5).setDepth(11);
       this.tweens.add({
@@ -2256,7 +2401,9 @@ class MapScene extends Phaser.Scene {
     //    as much as the treatment they still need
     for (const casualty of this.casualties) {
       if (casualty.reachedED) {
-        this.edCapacity -= Math.round(casualty.healthNeeded);   // whole numbers only
+        const lost = Math.round(casualty.healthNeeded);   // whole numbers only
+        this.edCapacity -= lost;
+        if (this.map.stars && lost > 0) this.showLoss(lost);   // STEP 22
         this.cameras.main.shake(150, 0.004);   // a little shake so you notice
       }
     }
