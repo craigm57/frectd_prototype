@@ -36,7 +36,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 6';
+const VERSION = 'v0.3 test 7';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -355,19 +355,19 @@ const TEA_BREAKS = { work: 20, rest: 5 };   // change these two numbers to adjus
 const MODES = {
   normal: {
     name: 'Normal',
-    summary: 'Place units whenever you like.',
+    summary: 'Deploy units whenever you like.',
   },
 
   remote_medic: {
     name: 'Remote Medic',
-    summary: 'No placing units during a wave, so plan ahead.',
+    summary: 'No deploying units during a wave, so plan ahead.',
     placeBetweenWavesOnly: true,
     intro: {
       picture: 'cycle_responder',
       title: 'Remote Medic',
       words: 'You are a long way from anywhere, and nobody is coming to help. ' +
              'What you bring is what you have got.\n\n' +
-             '•  Place units only between waves.\n' +
+             '•  Deploy units only between waves.\n' +
              '•  Plan for as long as you like, then tap Start wave.\n' +
              '•  During a wave you can still tap a unit to alter its treatment priority.',
     },
@@ -387,8 +387,8 @@ const MODES = {
              'Somebody is having a cardiac arrest? How unfortunate. Rules are rules.”\n\n' +
              '•  Every unit works for ' + TEA_BREAKS.work + ' seconds, then stops for ' +
                 TEA_BREAKS.rest + ' seconds, whatever is happening.\n' +
-             '•  Its clock starts when you place it. The small dial shows the time left.\n' +
-             '•  You can\'t shift the timing of a break. Time your placements to make sure ' +
+             '•  Its clock starts when you deploy it. The small dial shows the time left.\n' +
+             '•  You can\'t shift the timing of a break. Time your deployments to make sure ' +
              'you don\'t have everyone stop at once.',
     },
     wonWords: '“All breaks taken. Oh, and the patients are fine too.”',
@@ -1128,7 +1128,7 @@ class MapScene extends Phaser.Scene {
     this.stepNumber++;
     this.step = (this.opening || this.map).steps[this.stepNumber];
     const step = this.step;
-    this.messageText.setVisible(false);   // such as "Tap again to build"
+    this.messageText.setVisible(false);   // such as "Tap again to deploy"
     const hasButton = step.button !== undefined;
     this.stripWords.setText(this.map.words[step.say]);
     this.stripWords.setWordWrapWidth(this.strip.width - (hasButton ? 230 : 40));   // leave room for the button
@@ -1370,7 +1370,7 @@ class MapScene extends Phaser.Scene {
   tapStartWave() {
     if (this.gameOver || !this.waitingToStart) return;
     if (this.towers.length === 0) {
-      this.showMessage('Place at least one unit first');
+      this.showMessage('Deploy at least one unit first');
       return;
     }
     this.startWaveNow();
@@ -1647,7 +1647,7 @@ class MapScene extends Phaser.Scene {
       this.waveFrom = used.join(' and ');
       this.showMessage(cleared + 'Next wave: from ' + this.waveFrom, true, 4000);
     } else if (cleared) {
-      this.showMessage(cleared + 'You can place units again', true, 4000);
+      this.showMessage(cleared + 'You can deploy units again', true, 4000);
     }
   }
 
@@ -1658,7 +1658,7 @@ class MapScene extends Phaser.Scene {
     this.pendingTile = null;   // forget any half-finished phone tap
     this.previewCircle.setVisible(false);
     this.previewImage.setVisible(false);
-    this.messageText.setVisible(false);   // such as "Tap again to build"
+    this.messageText.setVisible(false);   // such as "Tap again to deploy"
     this.updatePanel();
   }
 
@@ -1890,7 +1890,7 @@ class MapScene extends Phaser.Scene {
 
   // Can the picked tower go on this tile? Gives back a reason if not.
   whyNotBuild(col, row) {
-    if (!this.canPlaceNow()) return 'No placing units during a wave';   // STEP 18
+    if (!this.canPlaceNow()) return 'No deploying units during a wave';   // STEP 18
     const notYet = this.step && this.whyNotInTutorial(col, row);   // STEP 19
     if (notYet) return notYet;
     const info = TOWER_TYPES[this.selectedTower];
@@ -1984,7 +1984,7 @@ class MapScene extends Phaser.Scene {
         this.pendingTile = problem ? null : { col, row };
         this.updatePreview(pointer, overUI);
         if (problem) this.showMessage(problem);
-        else this.showMessage('Tap again to build', true);
+        else this.showMessage('Tap again to deploy', true);
         return;
       }
     }
@@ -1996,7 +1996,7 @@ class MapScene extends Phaser.Scene {
     }
 
     // All good: build it
-    this.messageText.setVisible(false);   // "Tap again to build" is out of date now
+    this.messageText.setVisible(false);   // "Tap again to deploy" is out of date now
     this.buildTower(this.selectedTower, col, row);
 
     // Hide the preview now the tower is built, so only its white range circle shows.
