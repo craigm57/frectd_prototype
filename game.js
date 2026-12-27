@@ -36,7 +36,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 5';
+const VERSION = 'v0.3 test 6';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -355,21 +355,21 @@ const TEA_BREAKS = { work: 20, rest: 5 };   // change these two numbers to adjus
 const MODES = {
   normal: {
     name: 'Normal',
-    summary: 'Place towers whenever you like.',
+    summary: 'Place units whenever you like.',
   },
 
   remote_medic: {
     name: 'Remote Medic',
-    summary: 'No placing towers during a wave, so plan ahead.',
+    summary: 'No placing units during a wave, so plan ahead.',
     placeBetweenWavesOnly: true,
     intro: {
       picture: 'cycle_responder',
       title: 'Remote Medic',
       words: 'You are a long way from anywhere, and nobody is coming to help. ' +
              'What you bring is what you have got.\n\n' +
-             '•  Place towers only between waves.\n' +
+             '•  Place units only between waves.\n' +
              '•  Plan for as long as you like, then tap Start wave.\n' +
-             '•  During a wave you can still tap a tower to alter its treatment priority.',
+             '•  During a wave you can still tap a unit to alter its treatment priority.',
     },
     wonWords: 'Remote Medic: you brought just enough.',
     lostWords: 'Remote Medic: next time, pack more plasters.',
@@ -385,7 +385,7 @@ const MODES = {
       title: 'Working Hours Directive',
       words: '“Good morning. Inspector Crumpet, Department of Tea Breaks. ' +
              'Somebody is having a cardiac arrest? How unfortunate. Rules are rules.”\n\n' +
-             '•  Every tower works for ' + TEA_BREAKS.work + ' seconds, then stops for ' +
+             '•  Every unit works for ' + TEA_BREAKS.work + ' seconds, then stops for ' +
                 TEA_BREAKS.rest + ' seconds, whatever is happening.\n' +
              '•  Its clock starts when you place it. The small dial shows the time left.\n' +
              '•  You can\'t shift the timing of a break. Time your placements to make sure ' +
@@ -659,7 +659,7 @@ const REFUND_PERCENT = 60;
 const TARGET_MODES = {
   first:      { name: 'First',      hint: 'nearest the ED',        score: (tower, c) => distanceToED(c) },
   last:       { name: 'Last',       hint: 'furthest from the ED',  score: (tower, c) => -distanceToED(c) },
-  closest:    { name: 'Closest',    hint: 'nearest this tower',    score: (tower, c) => distanceToTower(tower, c) },
+  closest:    { name: 'Closest',    hint: 'nearest this unit',    score: (tower, c) => distanceToTower(tower, c) },
   weakest:    { name: 'Weakest',    hint: 'needs most treatment',  score: (tower, c) => -c.healthNeeded },
   healthiest: { name: 'Healthiest', hint: 'needs least treatment', score: (tower, c) => c.healthNeeded },
 };
@@ -1370,7 +1370,7 @@ class MapScene extends Phaser.Scene {
   tapStartWave() {
     if (this.gameOver || !this.waitingToStart) return;
     if (this.towers.length === 0) {
-      this.showMessage('Place at least one tower first');
+      this.showMessage('Place at least one unit first');
       return;
     }
     this.startWaveNow();
@@ -1647,7 +1647,7 @@ class MapScene extends Phaser.Scene {
       this.waveFrom = used.join(' and ');
       this.showMessage(cleared + 'Next wave: from ' + this.waveFrom, true, 4000);
     } else if (cleared) {
-      this.showMessage(cleared + 'You can place towers again', true, 4000);
+      this.showMessage(cleared + 'You can place units again', true, 4000);
     }
   }
 
@@ -1890,7 +1890,7 @@ class MapScene extends Phaser.Scene {
 
   // Can the picked tower go on this tile? Gives back a reason if not.
   whyNotBuild(col, row) {
-    if (!this.canPlaceNow()) return 'No placing towers during a wave';   // STEP 18
+    if (!this.canPlaceNow()) return 'No placing units during a wave';   // STEP 18
     const notYet = this.step && this.whyNotInTutorial(col, row);   // STEP 19
     if (notYet) return notYet;
     const info = TOWER_TYPES[this.selectedTower];
@@ -1899,7 +1899,7 @@ class MapScene extends Phaser.Scene {
       return info.name + ' cannot go on ' + GROUND_NAMES[letter];
     }
     if (this.towerAt(col, row)) {
-      return 'There is already a tower here';
+      return 'There is already a unit here';
     }
     if (this.carePoints < info.cost) {
       return 'Not enough care points (' + info.name + ' costs ' + info.cost + ')';
