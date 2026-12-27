@@ -36,7 +36,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 4';
+const VERSION = 'v0.3 test 5';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -2282,6 +2282,53 @@ class MapScene extends Phaser.Scene {
   }
 }
 
+// -------------------------------------------------------------
+//  STEP 21: fit the game to the part of the page the player can really see
+//
+//  On an iPhone, Phaser measures the screen as if Safari's toolbars weren't there, so the
+//  bottom of the game was hidden behind them. Instead we put the game in a box and set the
+//  height of the box ourselves.
+// -------------------------------------------------------------
+const gameBox = document.createElement('div');
+gameBox.style.width = '100%';
+gameBox.style.overflow = 'hidden';
+document.body.appendChild(gameBox);
+
+// Browsers have several ways to give the height, and some are wrong at times, so take the smallest
+function visibleHeight() {
+  const heights = [window.innerHeight, document.documentElement.clientHeight];
+  // visualViewport shrinks when the player zooms in, so multiply by the zoom to undo that
+  if (window.visualViewport) heights.push(window.visualViewport.height * window.visualViewport.scale);
+  return Math.floor(Math.min(...heights.filter(height => height > 0)));
+}
+
+function fitToScreen() {
+  const height = visibleHeight() + 'px';
+  if (gameBox.style.height === height) return;
+  gameBox.style.height = height;
+  window.scrollTo(0, 0);
+  if (window.game) {
+    window.game.scale.getParentBounds();   // Phaser measures the box again...
+    window.game.scale.refresh();           // ...and resizes the game to fit it
+  }
+}
+fitToScreen();
+window.addEventListener('resize', fitToScreen);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitToScreen);
+// iPhones can be slow to give the new height after turning or when a toolbar moves, so keep checking
+setInterval(fitToScreen, 500);
+
+// Just in case the game is ever still too tall: let a finger drag the page up and down.
+// (Phaser switches off the browser's own scrolling, so we do it here.)
+let lastTouchY = null;
+window.addEventListener('touchstart', event => { lastTouchY = event.touches[0].clientY; }, { capture: true, passive: true });
+window.addEventListener('touchmove', event => {
+  const y = event.touches[0].clientY;
+  const tooTall = document.documentElement.scrollHeight > visibleHeight() + 1;
+  if (tooTall && event.touches.length === 1) window.scrollBy(0, lastTouchY - y);
+  lastTouchY = y;
+}, { capture: true, passive: true });
+
 // The game settings
 const config = {
   type: Phaser.AUTO,                  // let Phaser pick the best way to draw
@@ -2289,6 +2336,7 @@ const config = {
   height: MENU_HEIGHT,
   backgroundColor: '#000000',
   scale: {
+    parent: gameBox,                      // STEP 21
     mode: Phaser.Scale.FIT,               // shrink or grow to fit the screen
     autoCenter: Phaser.Scale.CENTER_BOTH, // keep it in the middle
     fullscreenTarget: document.documentElement, // full screen shows the whole page
