@@ -32,7 +32,7 @@ const WORDS = {
   // The "How to play" card
   howToPlay: {
     title: 'How to play',
-    // In version A of the card, each has one line: about 115 letters
+    // Two lines each: there is room for about 110 letters
     rules: [
       'Tap a unit in the side panel to select it, then tap a terrain square to see the unit\'s reach circle.',
       'Tap again to confirm and deploy the unit.',
@@ -45,7 +45,7 @@ const WORDS = {
     advancedTitle: 'Advanced:',   // in italics, before the last line
     advanced: 'Tap a deployed unit to display and change its treatment priority in the side panel.',
 
-    // The three lists. Each line is a name, then a few words (about 40 letters).
+    // The three lists. Each line is a name, then a few words (two lines, about 45 letters).
     unitsTitle: 'Units',
     units: {
       tent_simple: ['Tent', 'Good all-rounder'],

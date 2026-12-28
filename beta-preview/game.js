@@ -39,7 +39,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 11';
+const VERSION = 'v0.3 test 12';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -947,11 +947,7 @@ const CARD_TITLE = { fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', colo
 const CARD_WORDS = { fontFamily: FONT, fontSize: '21px', color: '#ffffff', lineSpacing: 6 };
 
 // STEP 19: the "How to play" card, opened from the start screen or the pause card.
-// There are two versions to choose between. Change 'A' to 'B' to see the other one.
-//   A: the rules on top, then three lists side by side
-//   B: three columns (rules, units, casualties), then the terrain in a row
-const HOW_TO_PLAY_VERSION = 'A';
-
+// Three columns (the rules, the units and the casualties), then the terrain in a row.
 function openHowToPlay(scene) {
   const words = WORDS.howToPlay;
   // The three lists. Each entry is [picture, name, a few words].
@@ -961,52 +957,30 @@ function openHowToPlay(scene) {
     ground: Object.entries(words.ground).map(([type, text]) => [type, ...text]),
   };
   const card = openCard(scene, MENU_WIDTH - 8, MENU_HEIGHT - 8, () => {
-    const draw = HOW_TO_PLAY_VERSION === 'A' ? drawHowToPlayA : drawHowToPlayB;
-    const closeButton = draw(scene, words, lists);
-    closeButton.on('pointerdown', () => card.destroy());
+    scene.add.text(-588, -274, words.title, CARD_TITLE);
+    drawRules(scene, words, -586, -220, 510);
+
+    const list = (left, title, entries) => {
+      drawPanel(scene, left, -276, 318, 448, title);
+      entries.forEach((entry, i) => drawEntry(scene, left + 40, -203 + i * 83, entry, 58, 230));
+    };
+    list(-50, words.unitsTitle, lists.units);
+    list(278, words.casualtiesTitle, lists.casualties);
+
+    drawPanel(scene, -596, 182, 1010, 94, words.groundTitle);
+    lists.ground.forEach((entry, i) => drawEntry(scene, -554 + i * 200, 242, entry, 52, 130));
+    makeButton(scene, 509, 229, 170, 80, WORDS.close, 1, 26).on('pointerdown', () => card.destroy());
   });
   return card;
 }
 
-const LIST_HEADING = { ...CARD_WORDS, fontSize: '19px', fontStyle: 'bold', color: '#ffd54f' };
-
-// Version A. Gives back its Close button.
-function drawHowToPlayA(scene, words, lists) {
-  scene.add.text(-588, -274, words.title, CARD_TITLE);
-  drawRules(scene, words, -586, -218, 1100, 19, 3);
-  const list = (left, title, entries) => {
-    drawPanel(scene, left, 0, 384, 278, title);
-    entries.forEach((entry, i) => drawEntry(scene, left + 34, 54 + i * 49, entry, 44, 16, 310));
-  };
-  list(-596, words.unitsTitle, lists.units);
-  list(-192, words.casualtiesTitle, lists.casualties);
-  list(212, words.groundTitle, lists.ground);
-  return makeButton(scene, 508, -246, 160, 52, WORDS.close, 1, 24);
-}
-
-// Version B. Gives back its Close button.
-function drawHowToPlayB(scene, words, lists) {
-  scene.add.text(-588, -274, words.title, CARD_TITLE);
-  drawRules(scene, words, -586, -220, 510, 19, 8);
-  const list = (left, title, entries) => {
-    drawPanel(scene, left, -276, 318, 448, title);
-    entries.forEach((entry, i) => drawEntry(scene, left + 40, -203 + i * 83, entry, 58, 18, 230));
-  };
-  list(-50, words.unitsTitle, lists.units);
-  list(278, words.casualtiesTitle, lists.casualties);
-
-  drawPanel(scene, -596, 182, 1010, 94, words.groundTitle);
-  lists.ground.forEach((entry, i) => drawEntry(scene, -554 + i * 200, 242, entry, 52, 18, 130));
-  return makeButton(scene, 509, 229, 170, 80, WORDS.close, 1, 26);
-}
-
 // The rules as bullet points, one under the other
-function drawRules(scene, words, left, top, width, size, gap) {
-  const style = { ...CARD_WORDS, fontSize: size + 'px', lineSpacing: 2, wordWrap: { width: width - 20 } };
+function drawRules(scene, words, left, top, width) {
+  const style = { ...CARD_WORDS, fontSize: '19px', lineSpacing: 2, wordWrap: { width: width - 20 } };
   let y = top;
   for (const rule of words.rules) {
     scene.add.text(left, y, '•', style);
-    y += scene.add.text(left + 20, y, rule, style).height + gap;
+    y += scene.add.text(left + 20, y, rule, style).height + 8;
   }
   // The last one starts with a word in italics. Phaser can't mix styles in one text, so
   // the italic word goes on top of a gap: spaces that are just wide enough for it.
@@ -1021,11 +995,11 @@ function drawRules(scene, words, left, top, width, size, gap) {
 // A lighter panel with a heading, for a list to go on
 function drawPanel(scene, left, top, width, height, title) {
   scene.add.rectangle(left, top, width, height, 0x2b3a32).setOrigin(0, 0);
-  scene.add.text(left + 12, top + 5, title, LIST_HEADING);
+  scene.add.text(left + 12, top + 5, title, { ...CARD_WORDS, fontSize: '19px', fontStyle: 'bold', color: '#ffd54f' });
 }
 
 // One entry in a list: a picture with its middle at (x, y), then a name above a few words
-function drawEntry(scene, x, y, [picture, name, text], size, letters, width) {
+function drawEntry(scene, x, y, [picture, name, text], size, width) {
   if (picture === 'tree') scene.add.image(x, y, 'grass').setDisplaySize(size, size);   // trees stand on grass
   if (picture === 'building') {
     const colours = BLOCK_COLOURS.building;
@@ -1037,8 +1011,8 @@ function drawEntry(scene, x, y, [picture, name, text], size, letters, width) {
   // Draw the words, then move both up so that they are level with the middle of the picture
   const left = x + size / 2 + 12;
   const style = { ...CARD_WORDS, lineSpacing: 0, wordWrap: { width } };
-  const top = scene.add.text(left, y, name, { ...style, fontSize: (letters + 1) + 'px', fontStyle: 'bold' });
-  const below = scene.add.text(left, y, text, { ...style, fontSize: letters + 'px' });
+  const top = scene.add.text(left, y, name, { ...style, fontSize: '19px', fontStyle: 'bold' });
+  const below = scene.add.text(left, y, text, { ...style, fontSize: '18px' });
   top.y = y - (top.height + below.height) / 2;
   below.y = top.y + top.height;
 }
