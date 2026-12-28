@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 20';
+const VERSION = 'v0.3 test 21';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -267,8 +267,8 @@ const MAPS = {
       '.NNNNNBBPRR.....',
       '......BBPRR...BB',
       '..BBB...PRR...BB',
-      '..BBB...PBBB....',
-      '........PBBB..HH',
+      '..BBB...P.BB....',
+      '........P.BB..HH',
       'BB......PPPPPPHH',
       'BB............HH',
     ],
@@ -278,7 +278,7 @@ const MAPS = {
       [11, 0, 3, 2, 'building'],
       [6, 2, 2, 2, 'building'],   // the building by the first corner
       [2, 4, 3, 2, 'building'],   // town centre
-      [9, 5, 3, 2, 'building'],
+      [10, 5, 2, 2, 'building'],   // leaves two squares free on the inside of the second corner
     ],
     // The route is short, so casualties come 0.3 s further apart to keep it fair
     waves: slower(STANDARD_WAVES, 0.3),
