@@ -29,6 +29,11 @@ or a map can be checked in a few minutes.
 
     npm run simulate                  # every map, mode and player, 40 games each
     node simulate.js --games 10 --maps park --modes normal
+    node simulate.js --fps 20 --uneven 10          # a slow phone, with uneven screen updates
+    node simulate.js --endless yes                 # compare ED capacity used, not wins
+
+Use `--uneven 10` when comparing difficulty. Perfectly even updates never happen on a real
+phone, and small rounding errors in them can make fast units look weaker than they are.
 
 Players (see `PLAYERS` in `simulate.js`):
 

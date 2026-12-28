@@ -5,6 +5,11 @@
 //   node simulate.js --games 10       quicker
 //   node simulate.js --folder ..      test the live game (default: ../beta-preview)
 //   node simulate.js --maps park,festival --modes normal --players skilled
+//   node simulate.js --fps 20         a slow phone: 20 screen updates a second (default 60)
+//   node simulate.js --uneven 10      each update up to 10% early or late, as on a real phone
+//   node simulate.js --endless yes    the ED never fills up, so every game reaches the end.
+//                                     Compare averageEdUsed: it shows small differences
+//                                     in difficulty better than counting wins.
 //
 // To add a new style of player, add an entry to PLAYERS below.
 const fs = require('fs');
@@ -17,6 +22,7 @@ const args = {};
 for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i].slice(2)] = process.argv[i + 1];
 const folder = path.resolve(__dirname, args.folder || '../beta-preview');
 const games = Number(args.games || 40);
+const timing = { fps: Number(args.fps || 60), uneven: Number(args.uneven || 0) / 100, endless: args.endless === 'yes' };
 const wanted = (name, all) => (args[name] ? args[name].split(',') : all);
 
 // ---------------------------------------------------------------
@@ -153,13 +159,15 @@ function installSimulator() {
     modes: Object.keys(MODES),
     players: Object.keys(PLAYERS),
 
-    play(mapKey, modeKey, playerName, seed) {
+    play(mapKey, modeKey, playerName, seed, { fps, uneven, endless }) {
       const scene = window.game.scene.getScene('MapScene');
       // Start the game afresh
       scene.sys.displayList.removeAll(true);
       scene.input.removeAllListeners();
       scene.init({ mapKey, modeKey, skipIntro: true });
       scene.create();
+      const startEd = endless ? 1000000 : scene.edCapacity;
+      scene.edCapacity = startEd;
 
       // Switch off everything that is only for looking at, so games run fast
       scene.updatePanel = () => {};
@@ -191,9 +199,11 @@ function installSimulator() {
         }
       };
 
-      const step = 1 / 60;
+      const clock = seeded(seed + 1000);   // its own random numbers, so the player's stay the same
+      let step = 1 / fps;
       let thinkIn = 0, seconds = 0;
       while (!scene.gameOver && seconds < 1800) {
+        if (uneven) step = (1 + uneven * (2 * clock() - 1)) / fps;
         thinkIn -= step;
         if (scene.waitingToStart) {   // Remote Medic: deploy, then start the wave
           act();
@@ -207,7 +217,7 @@ function installSimulator() {
         seconds += step;
       }
       restore();
-      return { won, ed: won ? scene.edCapacity : 0, wave: scene.waveNumber, stuck: !scene.gameOver,
+      return { won, ed: won ? scene.edCapacity : 0, used: startEd - scene.edCapacity, wave: scene.waveNumber, stuck: !scene.gameOver,
                units: scene.towers.map(t => t.towerType) };
     },
   };
@@ -243,8 +253,8 @@ async function openSimulator(browser) {
     while (next < jobs.length) {
       const index = next++;
       const job = jobs[index];
-      const played = await page.evaluate(({ job, games }) =>
-        Array.from({ length: games }, (_, i) => SIM.play(job.map, job.mode, job.player, i + 1)), { job, games });
+      const played = await page.evaluate(({ job, games, timing }) =>
+        Array.from({ length: games }, (_, i) => SIM.play(job.map, job.mode, job.player, i + 1, timing)), { job, games, timing });
       const wins = played.filter(g => g.won);
       const units = {};   // average number of each unit deployed per game
       for (const game of played) for (const u of game.units) units[u] = (units[u] || 0) + 1 / games;
@@ -252,7 +262,8 @@ async function openSimulator(browser) {
       results[index] = {
         units,
         ...job, games, wins: wins.length,
-        averageEdLeftWhenWon: wins.length ? Math.round(wins.reduce((t, g) => t + g.ed, 0) / wins.length) : null,
+        averageEdUsed: Math.round(played.reduce((t, g) => t + g.used, 0) / games),
+        averageEdLeftWhenWon: wins.length && !timing.endless ? Math.round(wins.reduce((t, g) => t + g.ed, 0) / wins.length) : null,
         averageWaveReached: +(played.reduce((t, g) => t + g.wave, 0) / games).toFixed(1),
         unfinished: played.filter(g => g.stuck).length,
       };
@@ -260,7 +271,7 @@ async function openSimulator(browser) {
     }
   }));
   await browser.close();
-  console.log(`\nVersion tested: ${lists.version}`);
+  console.log(`\nVersion tested: ${lists.version}, ${timing.fps} updates a second`);
   console.table(results.map(({ units, ...row }) => row));
   if (args.out) fs.writeFileSync(args.out, JSON.stringify({ version: lists.version, results }, null, 1));
 })();
