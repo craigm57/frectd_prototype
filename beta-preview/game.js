@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 18';
+const VERSION = 'v0.3 test 19';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -497,11 +497,12 @@ const TOWER_TYPES = {
 //                casualty (the next casualty type), choices: true (who to treat first),
 //                maps: true (the event maps)
 //   tryAgain:    where a new try begins, so that nobody repeats the instructions:
-//                { step, wave, points, towers }. Steps are counted from 0.
+//                { step, wave, points, towers }. "step" is the name of one of the steps.
 //
 //  The bottom row of a level is left empty, because the messages go there.
 //
 //  Each step can have:
+//   name:      only needed if tryAgain starts from this step
 //   say:       the message to show (its name in words.js). Leave it out for no message.
 //   label:     a few words beside whatever is flashing (their name in words.js)
 //   startButton: true = show the "Start wave" button, so the player decides when to go on
@@ -527,11 +528,12 @@ const waveStarted = game => !game.waitingToStart;
 // waits for "Start wave". The words before the last wave are always called "lastWave".
 //   always: extras for every step, such as { tapTowers: true }
 //   first:  extras for the first step only, such as a message
+// The first step is named 'threeWaves', so that tryAgain can start from it.
 function playThreeWaves(always = {}, first = {}) {
   const wait = { build: 'any', startButton: true, until: waveStarted, ...always };
   const play = { build: 'any', run: true, ...always };
   return [
-    { ...wait, ...first },
+    { name: 'threeWaves', ...wait, ...first },
     { ...play, until: waveCleared(1) },
     wait,
     { ...play, until: waveCleared(2) },
@@ -574,13 +576,13 @@ const LEVELS = {
     ],
     stars: [300, 450],
     unlocks: { picture: 'cycle_responder', ground: ['narrow_earth_corners', 'rough_earth'], casualty: 'sprain_or_faint' },
-    tryAgain: { step: 3, wave: 2, points: 84, towers: [['tent_simple', 6, 2]] },
+    tryAgain: { step: 'secondWave', wave: 2, points: 84, towers: [['tent_simple', 6, 2]] },
     steps: [
       { say: 'welcome', label: 'tapHere', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] },
         until: game => game.pendingTile || game.towers.length > 0 },
       { label: 'tapAgain', build: 'tent_simple', squares: [[6, 2]], point: { squares: [[6, 2]] }, until: towersBuilt(1) },
       { startWave: true, run: true, build: 'any', until: waveCleared(1) },
-      { say: 'deployMore', build: 'any', startButton: true, point: { panel: 'tent_simple' }, pointUntil: towersBuilt(2),
+      { name: 'secondWave', say: 'deployMore', build: 'any', startButton: true, point: { panel: 'tent_simple' }, pointUntil: towersBuilt(2),
         until: waveStarted },
       { run: true, build: 'any', until: waveCleared(2) },
       { say: 'bigGroup', build: 'any', startButton: true, until: waveStarted },
@@ -616,7 +618,7 @@ const LEVELS = {
     newCasualty: 'sprain_or_faint',
     stars: [300, 450],
     unlocks: { picture: 'rrv_car', ground: ['rough_earth'], casualty: 'walking_wounded' },
-    tryAgain: { step: 2, wave: 1, points: 120, towers: [] },
+    tryAgain: { step: 'threeWaves', wave: 1, points: 120, towers: [] },
     steps: [
       { say: 'welcome', label: 'tapCycle', point: { panel: 'cycle_responder' }, until: towerPicked('cycle_responder') },
       { label: 'chooseOne', build: 'cycle_responder', squares: [[4, 4], [8, 2], [10, 5]],
@@ -653,7 +655,7 @@ const LEVELS = {
     newCasualty: 'walking_wounded',
     stars: [300, 450],
     unlocks: { picture: 'ambulance', ground: ['grass'], casualty: 'stretcher_case' },
-    tryAgain: { step: 2, wave: 1, points: 135, towers: [] },
+    tryAgain: { step: 'threeWaves', wave: 1, points: 135, towers: [] },
     steps: [
       { label: 'tapRrv', point: { panel: 'rrv_car' }, until: towerPicked('rrv_car') },
       { label: 'chooseRough', build: 'rrv_car', squares: [[9, 5], [8, 2], [3, 2]],
@@ -701,7 +703,7 @@ const LEVELS = {
     newCasualty: 'stretcher_case',
     stars: [300, 450],
     unlocks: { picture: 'tent_marquee', ground: ['grass'] },
-    tryAgain: { step: 2, wave: 1, points: 210, towers: [] },
+    tryAgain: { step: 'threeWaves', wave: 1, points: 210, towers: [] },
     steps: [
       { label: 'tapAmbulance', point: { panel: 'ambulance' }, until: towerPicked('ambulance') },
       // The two grass squares with path on both sides
@@ -745,7 +747,7 @@ const LEVELS = {
     ],
     stars: [300, 450],
     unlocks: { picture: 'ambulance', choices: true },
-    tryAgain: { step: 0, wave: 1, points: 260, towers: [] },
+    tryAgain: { step: 'threeWaves', wave: 1, points: 260, towers: [] },
     steps: [
       ...playThreeWaves({}, {
         say: 'welcome', point: { panel: 'tent_marquee' },
@@ -782,7 +784,7 @@ const LEVELS = {
     bigFinish: true,   // twice as many green crosses on the stars card
     stars: [300, 450],
     unlocks: { maps: true, casualty: 'cardiac_arrest' },
-    tryAgain: { step: 4, wave: 1, points: 270, towers: [] },
+    tryAgain: { step: 'threeWaves', wave: 1, points: 270, towers: [] },
     steps: [
       { say: 'welcome', build: 'any', until: towersBuilt(2) },
       // "Weakest" only works as part of a plan, so one unit gets the choice and the other covers for it
@@ -1280,7 +1282,8 @@ class MapScene extends Phaser.Scene {
     if (this.checkpoint) {
       for (const [type, col, row] of this.checkpoint.towers) this.buildTower(type, col, row);
       this.carePoints = this.checkpoint.points;
-      this.stepNumber = this.checkpoint.step - 1;   // nextStep() adds 1
+      const start = this.map.steps.findIndex(step => step.name === this.checkpoint.step);
+      this.stepNumber = start - 1;   // nextStep() adds 1
       this.updatePanel();
     }
     if (this.map.steps) this.startSteps();
