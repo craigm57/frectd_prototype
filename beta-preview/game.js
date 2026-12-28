@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 19';
+const VERSION = 'v0.3 test 20';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -2039,7 +2039,7 @@ class MapScene extends Phaser.Scene {
     if (this.spawnQueue.length > 0 && this.spawnTimer <= 0) {
       this.waveStarted = true;
       this.spawnCasualty(this.spawnQueue.shift());   // take the first one off the list
-      this.spawnTimer = this.spawnGap;
+      this.spawnTimer += this.spawnGap;   // "+=" for the same reason as in updateTower()
     }
 
     // Wave over? (nobody left to come and nobody left walking)
@@ -2606,7 +2606,12 @@ class MapScene extends Phaser.Scene {
     // STEP 11: treatmentSpeed is normally 1. At 2, the wait passes twice as quickly.
     tower.cooldown -= seconds * this.factor('treatmentSpeed');
     if (tower.cooldown > 0) return;   // still busy, try again next frame
-    if (tower.onBreak) return;        // STEP 18: gone for tea
+    // Ready, but on a tea break (STEP 18) or with nobody to treat: the unit just waits.
+    // Setting the clock to 0 stops it from saving up time for a burst of treatments later.
+    if (tower.onBreak) {
+      tower.cooldown = 0;
+      return;
+    }
 
     // Find everyone within range who still needs treatment
     // (someone who has just reached the ED is the hospital's patient now)
@@ -2614,13 +2619,18 @@ class MapScene extends Phaser.Scene {
       !c.healed && !c.reachedED &&
       distanceToTower(tower, c) <= tower.info.range
     );
-    if (inRange.length === 0) return;      // nobody to treat
+    if (inRange.length === 0) {
+      tower.cooldown = 0;
+      return;
+    }
 
     // STEP 8: the tower's targeting mode decides who is treated
     const patient = choosePatient(tower, inRange);
     patient.healthNeeded -= tower.info.healPerHit * this.factor('healingPower');   // STEP 11
     patient.untreatedFor = 0;   // the leak clock starts again
-    tower.cooldown = tower.info.secondsPerHit;
+    // "+=" carries over the moment since the unit was ready. With "=" that time would be
+    // lost, and slow phones lose more of it, so their units would treat people less often.
+    tower.cooldown += tower.info.secondsPerHit;
 
     // Remember the beam for a moment so we can draw it
     patient.beamTime = 0.15;
