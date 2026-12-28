@@ -92,6 +92,7 @@ const WORDS = {
     flashingSquare: 'Tap one of the flashing squares',
     tapFlashing: 'Tap what\'s flashing first',
     pickFirst: 'Pick the flashing unit in the side panel first',
+    messageRow: 'Keep this row clear for messages',
   },
 
   // The names of the casualty types

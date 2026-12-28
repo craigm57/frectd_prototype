@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 17';
+const VERSION = 'v0.3 test 18';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -2330,6 +2330,8 @@ class MapScene extends Phaser.Scene {
     if (!this.canPlaceNow()) return 'No deploying units during a wave';   // STEP 18
     const notYet = this.step && this.whyNotInStep(col, row);   // STEP 19
     if (notYet) return notYet;
+    // In a level, the bottom row is where the messages go
+    if (this.map.steps && row === this.rows - 1) return WORDS.nudges.messageRow;
     const info = TOWER_TYPES[this.selectedTower];
     const letter = this.grid[row][col];
     if (!info.canBuildOn.includes(letter)) {
@@ -2604,8 +2606,9 @@ class MapScene extends Phaser.Scene {
     if (tower.onBreak) return;        // STEP 18: gone for tea
 
     // Find everyone within range who still needs treatment
+    // (someone who has just reached the ED is the hospital's patient now)
     const inRange = this.casualties.filter(c =>
-      !c.healed &&
+      !c.healed && !c.reachedED &&
       distanceToTower(tower, c) <= tower.info.range
     );
     if (inRange.length === 0) return;      // nobody to treat
