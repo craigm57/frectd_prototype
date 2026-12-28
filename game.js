@@ -1696,8 +1696,9 @@ class MapScene extends Phaser.Scene {
     if (tower.onBreak) return;        // STEP 18: gone for tea
 
     // Find everyone within range who still needs treatment
+    // (someone who has just reached the ED is the hospital's patient now)
     const inRange = this.casualties.filter(c =>
-      !c.healed &&
+      !c.healed && !c.reachedED &&
       distanceToTower(tower, c) <= tower.info.range
     );
     if (inRange.length === 0) return;      // nobody to treat
