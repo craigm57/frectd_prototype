@@ -179,7 +179,7 @@ const WORDS = {
     staysOnFirst: 'On First: catches anyone who gets past',
     lastWave: 'Last wave: the biggest yet. Good luck!',
     lost: 'Try other units, squares or priorities.',
-    unlockedTitle: 'Unlocked: all the event maps!',
+    unlockedTitle: 'Unlocked: all the full levels!',
     unlockedCasualty: 'The most serious of all, and needs constant treatment.',
   },
 

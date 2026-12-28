@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 13';
+const VERSION = 'v0.3 test 14';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
