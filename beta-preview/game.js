@@ -38,8 +38,12 @@
 // To turn it on everywhere, change this line to: const SELLING_AND_UPGRADES_ON = true;
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
+// The switch for the hard modes on the start screen. They are hidden in this test version,
+// to keep the screen calm. To bring them back, change false to true.
+const HARD_MODES_ON = false;
+
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 12';
+const VERSION = 'v0.3 test 13';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -308,7 +312,7 @@ const MAPS = {
 
   // STEP 9: a bigger map, 20 x 11, with two entrances (the left and the top).
   two_gates: {
-    name: 'Two gates (bigger)',
+    name: 'Stadium',   // was called "Two gates (bigger)"
     grid: [
       'BB........P....BBBBB',
       'PPPPPPP.B.P....BBBBB',
@@ -1087,50 +1091,55 @@ class ChooseMapScene extends Phaser.Scene {
       fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff',
     });
 
+    // Without the hard modes there is room to spread the rows out
+    const levelsTop = HARD_MODES_ON ? 80 : 104;
+    const mapsTop = HARD_MODES_ON ? 194 : 284;
+
     // STEP 23: one big button for the first level, and small ones to go straight to another.
     // The levels always use the normal mode.
-    heading(80, WORDS.startScreen.levels);
     Object.keys(LEVELS).forEach((key, i) => {
       const box = i === 0
-        ? makeButton(this, 36 + 556 / 2, 146, 556, 64, LEVELS[key].name, 1, 26)
-        : makeButton(this, 604 + 108 / 2 + (i - 1) * 121, 146, 108, 64, String(i + 1), 1, 28);
+        ? makeButton(this, 36 + 556 / 2, levelsTop + 66, 556, 64, WORDS.startScreen.firstLevel, 1, 26)
+        : makeButton(this, 604 + 108 / 2 + (i - 1) * 121, levelsTop + 66, 108, 64, String(i + 1), 1, 28);
       box.setFillStyle(0x1565c0);
       box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
     });
 
     // One button per map, side by side
-    heading(194, WORDS.startScreen.maps);
-    let modeKey = this.registry.get('modeKey') || 'normal';
+    heading(mapsTop, WORDS.startScreen.maps);
+    let modeKey = HARD_MODES_ON ? this.registry.get('modeKey') || 'normal' : 'normal';
     const keys = Object.keys(MAPS);
     keys.forEach((key, i) => {
       const map = MAPS[key];
       const x = width / 2 + (i - (keys.length - 1) / 2) * 234;
-      const box = makeButton(this, x, 268, 220, 84, map.name + '\n' + map.waves.length + ' waves', 1, 22);
+      const box = makeButton(this, x, mapsTop + 74, 220, 84, map.name + '\n' + map.waves.length + ' waves', 1, 22);
       box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key, modeKey }));
     });
 
     // STEP 18: one button per mode. The registry is Phaser's shared notebook: it keeps
     // the chosen mode while we go to a map and back.
-    heading(328, WORDS.startScreen.modes);
-    const modeButtons = {};
-    const summary = this.add.text(width / 2, 446, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
-      .setOrigin(0.5);
-    // Outline the chosen mode in yellow and show its summary
-    const pickMode = key => {
-      modeKey = key;
-      this.registry.set('modeKey', key);
-      for (const k of Object.keys(modeButtons)) {
-        const picked = k === key;
-        modeButtons[k].setStrokeStyle(picked ? 6 : 2, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.5);
-      }
-      summary.setText(MODES[key].summary);
-    };
-    Object.keys(MODES).forEach((key, i) => {
-      const x = width / 2 + (i - 1) * 392;
-      modeButtons[key] = makeButton(this, x, 395, 376, 58, MODES[key].name, 1, 24);
-      modeButtons[key].on('pointerdown', () => pickMode(key));
-    });
-    pickMode(modeKey);
+    if (HARD_MODES_ON) {
+      heading(328, WORDS.startScreen.modes);
+      const modeButtons = {};
+      const summary = this.add.text(width / 2, 446, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
+        .setOrigin(0.5);
+      // Outline the chosen mode in yellow and show its summary
+      const pickMode = key => {
+        modeKey = key;
+        this.registry.set('modeKey', key);
+        for (const k of Object.keys(modeButtons)) {
+          const picked = k === key;
+          modeButtons[k].setStrokeStyle(picked ? 6 : 2, picked ? 0xffd54f : 0xffffff, picked ? 1 : 0.5);
+        }
+        summary.setText(MODES[key].summary);
+      };
+      Object.keys(MODES).forEach((key, i) => {
+        const x = width / 2 + (i - 1) * 392;
+        modeButtons[key] = makeButton(this, x, 395, 376, 58, MODES[key].name, 1, 24);
+        modeButtons[key].on('pointerdown', () => pickMode(key));
+      });
+      pickMode(modeKey);
+    }
 
     makeButton(this, width / 2 - 392, 518, 376, 72, WORDS.howToPlay.title, 1)
       .on('pointerdown', () => openHowToPlay(this));

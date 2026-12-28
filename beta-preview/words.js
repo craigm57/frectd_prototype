@@ -73,8 +73,8 @@ const WORDS = {
   },
 
   startScreen: {
-    levels: 'Start here',
-    maps: 'Event maps',
+    firstLevel: 'Start here: Level 1',
+    maps: 'Full levels (test version)',
     modes: 'If Normal mode is too easy, select a hard mode before you choose your map.',
   },
 
