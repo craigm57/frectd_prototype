@@ -11,6 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { chromium } = require('playwright');
+const { openGame } = require('./open-game');
 
 const args = {};
 for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i].slice(2)] = process.argv[i + 1];
@@ -215,29 +216,18 @@ function installSimulator() {
 // ---------------------------------------------------------------
 //  Open the game in a hidden browser and play all the games
 // ---------------------------------------------------------------
-async function openGame(browser) {
-  const page = await browser.newPage();
-  page.on('pageerror', error => { console.error('Game error:', error.message); process.exit(1); });
-  await page.route('**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.host === 'cdn.jsdelivr.net') {
-      return route.fulfill({ path: require.resolve('phaser/dist/phaser.min.js') });
-    }
-    const file = path.join(folder, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
-    return fs.existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+async function openSimulator(browser) {
+  const page = await openGame(browser, folder, message => {
+    console.error('Game error:', message);
+    process.exit(1);
   });
-  await page.goto('http://game.test/');
-  await page.waitForFunction(() => window.game && window.game.scene.isActive('ChooseMapScene'));
-  await page.evaluate(() => window.game.scene.start('MapScene', { mapKey: 'park', modeKey: 'normal', skipIntro: true }));
-  await page.waitForFunction(() => window.game.scene.isActive('MapScene'));
-  await page.evaluate(() => { window.game.loop.sleep(); });   // we move time on ourselves
   await page.evaluate(`(${installSimulator})()`);
   return page;
 }
 
 (async () => {
   const browser = await chromium.launch();
-  const first = await openGame(browser);
+  const first = await openSimulator(browser);
   const lists = await first.evaluate(() => ({ maps: SIM.maps, modes: SIM.modes, players: SIM.players,
     version: typeof VERSION === 'string' ? VERSION : 'unknown' }));
   const jobs = [];
@@ -246,7 +236,7 @@ async function openGame(browser) {
       for (const player of wanted('players', lists.players)) jobs.push({ map, mode, player });
 
   const pages = [first];
-  while (pages.length < Math.max(1, os.cpus().length)) pages.push(await openGame(browser));
+  while (pages.length < Math.max(1, os.cpus().length)) pages.push(await openSimulator(browser));
   const results = [];
   let next = 0;
   await Promise.all(pages.map(async page => {

@@ -1,11 +1,32 @@
-# Game simulator
+# Testing tools
+
+Set up, the first time only:
+
+    cd tools
+    npm install
+    npx playwright install chromium   # the hidden browser
+
+## Level check
+
+    npm run check                 # the beta test page
+    node check.js --folder ..     # the live game (maps only, as it has no levels)
+
+Takes a few seconds and ends with PASS or FAIL. Run it after every change. It checks:
+
+- every map and level is drawn properly: rows of equal length, routes that stay on the
+  path, the hospital in the right place, and only casualties that exist
+- every level's steps, words and "try again" point fit together
+- every level can be won, from the start and from its "try again" point
+
+It wins with the fixed plans in `PLANS` in `check.js`. If a level is changed on purpose
+and its plan no longer works, change the plan. A pass means a level *can* be won, not
+that it is a good level or the right difficulty.
+
+## Game simulator
 
 Plays `game.js` many times with simulated players, so that a change to the numbers
 or a map can be checked in a few minutes.
 
-    cd tools
-    npm install            # first time only
-    npx playwright install chromium   # first time only, to get the hidden browser
     npm run simulate                  # every map, mode and player, 40 games each
     node simulate.js --games 10 --maps park --modes normal
 
@@ -19,4 +40,4 @@ Players (see `PLAYERS` in `simulate.js`):
 | saver    | One tent, then holds out for ambulances |
 
 Limits: simulated players don't think like people, so real playtests have the final
-say. Tutorials and levels are not tested. Selling and upgrading are not used.
+say. It doesn't play the levels. Selling and upgrading are not used.
