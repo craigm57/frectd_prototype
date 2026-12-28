@@ -39,7 +39,7 @@
 const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 10';
+const VERSION = 'v0.3 test 11';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -408,11 +408,13 @@ const INSPECTOR_REMARKS = [
 ];
 const SECONDS_BETWEEN_REMARKS = 12;   // so the inspector doesn't fill the screen
 
-// Colours for the big blocked things
+// Colours for the big blocked things.
+//   roof: the four sides of a sloping roof: top, left, right, bottom (leave it out for no roof)
 const BLOCK_COLOURS = {
-  stage:    { fill: 0x5b4a8b, edge: 0x2c2350 },
+  stage:    { fill: 0x5b4a8b, edge: 0x2c2350, roof: [0x9a86d1, 0x8571bd, 0x66539c, 0x524183] },
   stall:    { fill: 0xe08c45, edge: 0x5a3415 },
-  building: { fill: 0x5f7389, edge: 0x1f2933 },   // slate, so it can't be mistaken for rough earth
+  // slate, so it can't be mistaken for rough earth
+  building: { fill: 0x5f7389, edge: 0x1f2933, roof: [0x8fa3b8, 0x7b8fa5, 0x5f7389, 0x4d5f73] },
 };
 
 // STEP 6: the kinds of tower (the picture has the same name as the type).
@@ -1451,8 +1453,7 @@ class MapScene extends Phaser.Scene {
           this.add.rectangle(x, row * TILE + 8, 9, h * TILE - 16, 0xfde3c4).setOrigin(0, 0);
         }
       }
-      if (kind === 'stage') this.drawStage(col * TILE + 6, row * TILE + 6, w * TILE - 12, h * TILE - 12);
-      if (kind === 'building') this.drawRoof(col * TILE + 6, row * TILE + 6, w * TILE - 12, h * TILE - 12);
+      if (colours.roof) this.drawRoof(col * TILE + 6, row * TILE + 6, w * TILE - 12, h * TILE - 12, colours.roof);
       for (let c = col; c < col + w; c++) {
         for (let r = row; r < row + h; r++) covered.add(c + ',' + r);
       }
@@ -1472,53 +1473,8 @@ class MapScene extends Phaser.Scene {
     this.add.image(h.col * TILE, h.row * TILE, h.image).setOrigin(0, 0);
   }
 
-  // A stage seen from above, with its front at the bottom: a curtain and a row of coloured
-  // lights at the back, wooden boards, a microphone, and loudspeakers at the front corners
-  drawStage(x, y, width, height) {
-    const g = this.add.graphics();
-    const curtain = height * 0.16, front = height * 0.1;
-    const boardsTop = y + curtain, boardsBottom = y + height - front;
-
-    // The boards: a line between each one and the next
-    g.fillStyle(0xa9794f, 1).fillRect(x, boardsTop, width, boardsBottom - boardsTop);
-    g.lineStyle(2, 0x7d5636, 0.7);
-    for (let by = boardsTop + 16; by < boardsBottom; by += 16) g.lineBetween(x, by, x + width, by);
-
-    // The curtain, in folds of two purples, and the dark edge at the front
-    const folds = Math.round(width / 16);
-    for (let i = 0; i < folds; i++) {
-      g.fillStyle(i % 2 ? 0x5b4a8b : 0x7a66b3, 1).fillRect(x + i * width / folds, y, width / folds, curtain);
-    }
-    g.fillStyle(0x2c2350, 1).fillRect(x, boardsBottom, width, front);
-
-    // The lights, each with a pale beam that gets wider towards the front
-    const colours = [0xffd54f, 0xff7eb6, 0x6fd3ff, 0xffd54f, 0xff7eb6, 0x6fd3ff];
-    const lights = Math.max(3, Math.min(colours.length, Math.floor(width / 70)));
-    for (let i = 0; i < lights; i++) {
-      const lx = x + (i + 0.5) * width / lights, reach = (boardsBottom - boardsTop) * 0.7;
-      g.fillStyle(colours[i], 0.25).fillTriangle(lx, boardsTop, lx - 26, boardsTop + reach, lx + 26, boardsTop + reach);
-      g.fillStyle(0x1e2a24, 1).fillCircle(lx, boardsTop, 9);
-      g.fillStyle(colours[i], 1).fillCircle(lx, boardsTop, 6);
-    }
-
-    // A loudspeaker at each front corner
-    const size = Math.min(44, height * 0.3, width * 0.2);
-    for (const sx of [x + 6, x + width - 6 - size]) {
-      const sy = boardsBottom - size - 2;
-      g.fillStyle(0x20262b, 1).fillRect(sx, sy, size, size).lineStyle(2, 0x0d1114, 1).strokeRect(sx, sy, size, size);
-      g.fillStyle(0x59656e, 1).fillCircle(sx + size / 2, sy + size / 2, size * 0.34);
-      g.fillStyle(0x20262b, 1).fillCircle(sx + size / 2, sy + size / 2, size * 0.14);
-    }
-
-    // The microphone on its round stand, front and centre
-    const mx = x + width / 2, my = boardsBottom - size / 2;
-    g.fillStyle(0x20262b, 1).fillCircle(mx, my, size * 0.26);
-    g.lineStyle(4, 0xcfd8dc, 1).lineBetween(mx, my, mx + size * 0.3, my - size * 0.42);
-    g.fillStyle(0xeceff1, 1).fillCircle(mx + size * 0.3, my - size * 0.42, 6);
-  }
-
   // A sloping roof seen from above: four sides that meet at a ridge along the middle
-  drawRoof(x, y, width, height) {
+  drawRoof(x, y, width, height, [top, left, right, bottom]) {
     const inset = Math.min(width, height) / 2;
     const wide = width >= height;
     // The two ends of the ridge
@@ -1533,10 +1489,10 @@ class MapScene extends Phaser.Scene {
       roof.lineStyle(3, 0x1f2933, 0.7).strokePoints(points, true);
     };
     // Lighter towards the top left, as if the sun shines from there
-    side(0x8fa3b8, topLeft, topRight, ...(wide ? [b, a] : [a]));
-    side(0x7b8fa5, topLeft, bottomLeft, ...(wide ? [a] : [b, a]));
-    side(0x5f7389, topRight, bottomRight, ...(wide ? [b] : [b, a]));
-    side(0x4d5f73, bottomLeft, bottomRight, ...(wide ? [b, a] : [b]));
+    side(top, topLeft, topRight, ...(wide ? [b, a] : [a]));
+    side(left, topLeft, bottomLeft, ...(wide ? [a] : [b, a]));
+    side(right, topRight, bottomRight, ...(wide ? [b] : [b, a]));
+    side(bottom, bottomLeft, bottomRight, ...(wide ? [b, a] : [b]));
   }
 
   // ---------------------------------------------------------
