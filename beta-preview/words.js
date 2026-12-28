@@ -32,19 +32,44 @@ const WORDS = {
   // The "How to play" card
   howToPlay: {
     title: 'How to play',
+    // One line each: there is room for about 115 letters
     rules: [
-      'Pick a unit in the side panel, then tap a square to see its reach. Tap again to deploy it.',
-      'Units treat anyone inside their circle. The red bar shows how much treatment a person still needs.',
-      'Treating someone fully earns care points. Spend these on more units.',
-      'Anyone who reaches the ED uses up capacity: the more treatment they still need, the more they use. When ED capacity reaches 0, you lose.',
-      'Tap a unit you\'ve deployed to see its range circle and select its treatment priority.',
+      'Tap a unit in the side panel to select it, then tap a terrain square to see the unit\'s reach circle.',
+      'Tap again to confirm and deploy the unit.',
+      'Casualties walk along the path towards the ED. Their red bar shows how much treatment they still need.',
+      'When passing within reach of a unit, the casualty can receive treatment.',
+      'A fully treated casualty earns care points. Spend care points on more units.',
+      'When a casualty reaches ED, the ED finishes treating them. This uses up ED capacity.',
+      'When ED capacity reaches 0, the game is lost.',
     ],
-    casualtiesTitle: 'Casualty types in order of severity',
-    casualtiesNote: 'The two most severe types get worse again when nobody is treating them.',
-    groundTitle: 'Where units can go',
-    grass: 'Grass: Any unit',
-    rough: 'Rough ground: RRV and cycle only',
-    narrow: 'Narrow ground (with boulders): Cycle only',
+    advancedTitle: 'Advanced:',   // in italics, before the last line
+    advanced: 'Tap a deployed unit to display and change its treatment priority in the side panel.',
+
+    // The three lists. Each line is a name, then a few words (about 40 letters).
+    unitsTitle: 'Units',
+    units: {
+      tent_simple: ['Tent', 'Good all-rounder'],
+      cycle_responder: ['CRU', 'Slowest, but cheap and fits narrow ground'],
+      rrv_car: ['RRV', 'Like a tent, but can use rough ground'],
+      tent_marquee: ['Marquee', 'Twice as fast as a tent, shorter reach'],
+      ambulance: ['Ambulance', 'Treats the fastest, reaches the furthest'],
+    },
+    casualtiesTitle: 'Casualty types',
+    casualties: {
+      minor_cut: 'Fast, but needs little treatment',
+      sprain_or_faint: 'Slower, but needs more treatment',
+      walking_wounded: 'May look fine, but isn\'t',
+      stretcher_case: 'Gets worse if nobody treats them',
+      cardiac_arrest: 'Most serious, needs constant treatment',
+    },
+    groundTitle: 'Terrain types',
+    ground: {
+      grass: ['Grass', 'Any unit'],
+      rough_earth: ['Rough', 'RRV and cycle'],
+      narrow_earth_corners: ['Narrow', 'Cycle only'],
+      tree: ['Tree', 'No units'],
+      building: ['Building', 'No units'],
+    },
   },
 
   startScreen: {

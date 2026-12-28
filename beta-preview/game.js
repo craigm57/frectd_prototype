@@ -949,34 +949,72 @@ const CARD_WORDS = { fontFamily: FONT, fontSize: '21px', color: '#ffffff', lineS
 // STEP 19: the "How to play" card, opened from the start screen or the pause card
 function openHowToPlay(scene) {
   const words = WORDS.howToPlay;
-  const card = openCard(scene, 1180, 556, () => {
-    scene.add.text(-565, -264, words.title, CARD_TITLE);
+  const card = openCard(scene, MENU_WIDTH - 8, MENU_HEIGHT - 8, () => {
+    scene.add.text(-588, -274, words.title, CARD_TITLE);
+    makeButton(scene, 508, -246, 160, 52, WORDS.close, 1, 24).on('pointerdown', () => card.destroy());
 
-    // Left: the rules, one under the other
-    const small = { ...CARD_WORDS, fontSize: '20px', lineSpacing: 3, wordWrap: { width: 545 } };
-    let y = -208;
+    // Top: the rules, one line each
+    const small = { ...CARD_WORDS, fontSize: '19px' };
+    const line = (i, text, x = -566) => scene.add.text(x, -218 + i * 26, text, small);
     words.rules.forEach((rule, i) => {
-      scene.add.text(-565, y, (i + 1) + '.', { ...small, fontStyle: 'bold', color: '#ffd54f' });
-      y += scene.add.text(-537, y, rule, small).height + 13;
+      line(i, '•', -586);
+      line(i, rule);
     });
+    const last = words.rules.length;
+    line(last, '•', -586);
+    const advanced = line(last, words.advancedTitle).setFontStyle('italic');
+    line(last, words.advanced, -566 + advanced.width + 6);
 
-    // Right: the casualties, then the ground
-    const left = 45;
-    const heading = { ...small, fontStyle: 'bold', color: '#ffd54f' };
-    scene.add.text(left, -254, words.casualtiesTitle, heading);
-    Object.keys(CASUALTY_TYPES).forEach((type, i) => scene.add.image(left + 32 + i * 84, -190, type));
-    scene.add.text(left, -148, words.casualtiesNote, { ...small, wordWrap: { width: 520 } });
-
-    scene.add.text(left, -82, words.groundTitle, heading);
-    [['grass', words.grass], ['rough_earth', words.rough], ['narrow_earth_corners', words.narrow]].forEach(([picture, text], i) => {
-      const middle = -20 + i * 68;
-      scene.add.image(left + 32, middle, picture).setDisplaySize(60, 60);
-      scene.add.text(left + 78, middle, text, { ...small, wordWrap: { width: 440 } }).setOrigin(0, 0.5);
-    });
-
-    makeButton(scene, 0, 232, 260, 62, WORDS.close, 1).on('pointerdown', () => card.destroy());
+    // Below: three lists side by side. Each entry is [picture, name, a few words].
+    const units = Object.entries(words.units).map(([type, text]) => [type, ...text]);
+    const casualties = Object.entries(words.casualties).map(([type, text]) => [type, WORDS.casualties[type], text]);
+    const ground = Object.entries(words.ground).map(([type, text]) => [type, ...text]);
+    drawList(scene, -596, words.unitsTitle, units);
+    drawList(scene, -192, words.casualtiesTitle, casualties);
+    drawList(scene, 212, words.groundTitle, ground);
   });
   return card;
+}
+
+// One of the lists on the "How to play" card: a heading, then a row for each entry
+function drawList(scene, left, title, entries) {
+  scene.add.rectangle(left, 0, 384, 278, 0x2b3a32).setOrigin(0, 0);
+  scene.add.text(left + 12, 5, title, { ...CARD_WORDS, fontSize: '19px', fontStyle: 'bold', color: '#ffd54f' });
+  entries.forEach(([picture, name, text], i) => {
+    const x = left + 34;
+    const y = 54 + i * 49;
+    if (picture === 'tree') scene.add.image(x, y, 'grass').setDisplaySize(44, 44);   // trees stand on grass
+    if (picture === 'building') {
+      scene.add.rectangle(x, y, 44, 44, BLOCK_COLOURS.building.fill).setStrokeStyle(2, BLOCK_COLOURS.building.edge);
+      drawRoof(scene, x - 20, y - 20, 40, 40, BLOCK_COLOURS.building.roof);
+    } else {
+      scene.add.image(x, y, picture).setDisplaySize(44, 44);
+    }
+    scene.add.text(left + 68, y - 22, name, { ...CARD_WORDS, fontSize: '17px', fontStyle: 'bold' });
+    scene.add.text(left + 68, y, text, { ...CARD_WORDS, fontSize: '16px' });
+  });
+}
+
+// A sloping roof seen from above: four sides that meet at a ridge along the middle
+function drawRoof(scene, x, y, width, height, [top, left, right, bottom]) {
+  const inset = Math.min(width, height) / 2;
+  const wide = width >= height;
+  // The two ends of the ridge
+  const a = wide ? [x + inset, y + height / 2] : [x + width / 2, y + inset];
+  const b = wide ? [x + width - inset, y + height / 2] : [x + width / 2, y + height - inset];
+  const topLeft = [x, y], topRight = [x + width, y];
+  const bottomLeft = [x, y + height], bottomRight = [x + width, y + height];
+  const roof = scene.add.graphics();
+  const side = (colour, ...corners) => {
+    const points = corners.map(([px, py]) => ({ x: px, y: py }));
+    roof.fillStyle(colour, 1).fillPoints(points, true);
+    roof.lineStyle(3, 0x1f2933, 0.7).strokePoints(points, true);
+  };
+  // Lighter towards the top left, as if the sun shines from there
+  side(top, topLeft, topRight, ...(wide ? [b, a] : [a]));
+  side(left, topLeft, bottomLeft, ...(wide ? [a] : [b, a]));
+  side(right, topRight, bottomRight, ...(wide ? [b] : [b, a]));
+  side(bottom, bottomLeft, bottomRight, ...(wide ? [b, a] : [b]));
 }
 
 // Pictures both scenes need
@@ -1453,7 +1491,7 @@ class MapScene extends Phaser.Scene {
           this.add.rectangle(x, row * TILE + 8, 9, h * TILE - 16, 0xfde3c4).setOrigin(0, 0);
         }
       }
-      if (colours.roof) this.drawRoof(col * TILE + 6, row * TILE + 6, w * TILE - 12, h * TILE - 12, colours.roof);
+      if (colours.roof) drawRoof(this, col * TILE + 6, row * TILE + 6, w * TILE - 12, h * TILE - 12, colours.roof);
       for (let c = col; c < col + w; c++) {
         for (let r = row; r < row + h; r++) covered.add(c + ',' + r);
       }
@@ -1471,28 +1509,6 @@ class MapScene extends Phaser.Scene {
     // 4. The hospital
     const h = this.map.hospital;
     this.add.image(h.col * TILE, h.row * TILE, h.image).setOrigin(0, 0);
-  }
-
-  // A sloping roof seen from above: four sides that meet at a ridge along the middle
-  drawRoof(x, y, width, height, [top, left, right, bottom]) {
-    const inset = Math.min(width, height) / 2;
-    const wide = width >= height;
-    // The two ends of the ridge
-    const a = wide ? [x + inset, y + height / 2] : [x + width / 2, y + inset];
-    const b = wide ? [x + width - inset, y + height / 2] : [x + width / 2, y + height - inset];
-    const topLeft = [x, y], topRight = [x + width, y];
-    const bottomLeft = [x, y + height], bottomRight = [x + width, y + height];
-    const roof = this.add.graphics();
-    const side = (colour, ...corners) => {
-      const points = corners.map(([px, py]) => ({ x: px, y: py }));
-      roof.fillStyle(colour, 1).fillPoints(points, true);
-      roof.lineStyle(3, 0x1f2933, 0.7).strokePoints(points, true);
-    };
-    // Lighter towards the top left, as if the sun shines from there
-    side(top, topLeft, topRight, ...(wide ? [b, a] : [a]));
-    side(left, topLeft, bottomLeft, ...(wide ? [a] : [b, a]));
-    side(right, topRight, bottomRight, ...(wide ? [b] : [b, a]));
-    side(bottom, bottomLeft, bottomRight, ...(wide ? [b, a] : [b]));
   }
 
   // ---------------------------------------------------------
