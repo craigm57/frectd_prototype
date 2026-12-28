@@ -32,7 +32,7 @@ const WORDS = {
   // The "How to play" card
   howToPlay: {
     title: 'How to play',
-    // One line each: there is room for about 115 letters
+    // In version A of the card, each has one line: about 115 letters
     rules: [
       'Tap a unit in the side panel to select it, then tap a terrain square to see the unit\'s reach circle.',
       'Tap again to confirm and deploy the unit.',
@@ -49,14 +49,14 @@ const WORDS = {
     unitsTitle: 'Units',
     units: {
       tent_simple: ['Tent', 'Good all-rounder'],
-      cycle_responder: ['CRU', 'Slowest, but cheap and fits narrow ground'],
-      rrv_car: ['RRV', 'Like a tent, but can use rough ground'],
+      cycle_responder: ['CRU', 'Slowest, but fits on narrow ground'],
+      rrv_car: ['RRV', 'Treats well, can use rough ground'],
       tent_marquee: ['Marquee', 'Twice as fast as a tent, shorter reach'],
       ambulance: ['Ambulance', 'Treats the fastest, reaches the furthest'],
     },
     casualtiesTitle: 'Casualty types',
     casualties: {
-      minor_cut: 'Fast, but needs little treatment',
+      minor_cut: 'Fast, needing only a little treatment',
       sprain_or_faint: 'Slower, but needs more treatment',
       walking_wounded: 'May look fine, but isn\'t',
       stretcher_case: 'Gets worse if nobody treats them',
@@ -65,8 +65,8 @@ const WORDS = {
     groundTitle: 'Terrain types',
     ground: {
       grass: ['Grass', 'Any unit'],
-      rough_earth: ['Rough', 'RRV and cycle'],
-      narrow_earth_corners: ['Narrow', 'Cycle only'],
+      rough_earth: ['Rough', 'RRV and CRU'],
+      narrow_earth_corners: ['Narrow', 'CRU only'],
       tree: ['Tree', 'No units'],
       building: ['Building', 'No units'],
     },
