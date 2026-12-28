@@ -137,7 +137,7 @@ const WORDS = {
     chooseOne: 'Choose one',
     lastWave: 'Last wave: a bigger group!',
     unlockedTitle: 'Unlocked: Rapid Response Vehicle!',
-    unlockedWords: 'As fast as a tent, and can use rough ground.',
+    unlockedWords: 'Treats as quickly as a tent, and can use rough ground.',
     unlockedGround: ['Rough'],
     unlockedCasualty: 'May look fine, but isn\'t.',
   },
