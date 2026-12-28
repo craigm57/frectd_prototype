@@ -156,7 +156,7 @@ const WORDS = {
   level4: {
     name: 'Level 4: Town marathon',
     tapAmbulance: 'New! Tap the ambulance',
-    treatTwice: 'Placed between two stretches of path, casualties walk within its reach twice.',
+    treatTwice: 'Place it between two stretches of path, and casualties walk within its reach twice.',
     lastWave: 'Last wave: three stretcher cases!',
     unlockedTitle: 'Unlocked: Marquee!',
     unlockedWords: 'Treats twice as fast as a tent, but can\'t reach as far.',
