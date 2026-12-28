@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 15';
+const VERSION = 'v0.3 test 16';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -704,7 +704,9 @@ const LEVELS = {
     tryAgain: { step: 2, wave: 1, points: 210, towers: [] },
     steps: [
       { label: 'tapAmbulance', point: { panel: 'ambulance' }, until: towerPicked('ambulance') },
-      { say: 'treatTwice', build: 'ambulance', until: towersBuilt(1) },
+      // The two grass squares with path on both sides
+      { say: 'treatTwice', build: 'ambulance', squares: [[8, 2], [4, 4]],
+        point: { squares: [[8, 2], [4, 4]] }, until: towersBuilt(1) },
       ...playThreeWaves(),
     ],
   },

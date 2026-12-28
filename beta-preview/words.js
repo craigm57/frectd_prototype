@@ -51,7 +51,7 @@ const WORDS = {
       tent_simple: ['Tent', 'Good all-rounder'],
       cycle_responder: ['CRU', 'Slowest, but fits on narrow ground'],
       rrv_car: ['RRV', 'Treats well, can use rough ground'],
-      tent_marquee: ['Marquee', 'Twice as fast as a tent, shorter reach'],
+      tent_marquee: ['Marquee', 'Treats twice as fast as a tent, shorter reach'],
       ambulance: ['Ambulance', 'Treats the fastest, reaches the furthest'],
     },
     casualtiesTitle: 'Casualty types',
@@ -156,7 +156,7 @@ const WORDS = {
   level4: {
     name: 'Level 4: Town marathon',
     tapAmbulance: 'New! Tap the ambulance',
-    treatTwice: 'Between two stretches of path, it can treat people twice.',
+    treatTwice: 'Placed between two stretches of path, casualties walk within its reach twice.',
     lastWave: 'Last wave: three stretcher cases!',
     unlockedTitle: 'Unlocked: Marquee!',
     unlockedWords: 'Treats twice as fast as a tent, but can\'t reach as far.',
