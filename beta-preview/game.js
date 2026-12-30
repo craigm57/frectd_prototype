@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 21';
+const VERSION = 'v0.3 test 22';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -1150,34 +1150,31 @@ class ChooseMapScene extends Phaser.Scene {
     makeFullScreenButton(this, width / 2 + 392, 518, 376, 72, 1, true);
 
     // STEP 19: the intro, only the first time this screen appears
-    if (!this.registry.get('introSeen')) this.openIntro(0);
+    if (!this.registry.get('introSeen')) this.openIntro();
   }
 
-  // STEP 19: show one card of the intro. Its button opens the next one.
-  openIntro(number) {
+  // STEP 19: show the intro card: the casualties, then the units that treat them
+  openIntro() {
     this.registry.set('introSeen', true);
-    const intro = WORDS.intro[number];
-    const isLast = number === WORDS.intro.length - 1;
-    const pictures = [
-      ['minor_cut', 'sprain_or_faint', 'walking_wounded', 'stretcher_case', 'cardiac_arrest'],
-      ['cycle_responder', 'tent_simple', 'rrv_car', 'tent_marquee', 'ambulance'],
-    ][number];
+    const intro = WORDS.intro;
     // The card fills the whole screen, so the words are easy to read on a phone
     const card = openCard(this, MENU_WIDTH - 8, MENU_HEIGHT - 8, () => {
-      this.add.text(0, -252, WORDS.gameName + ': ' + WORDS.tagline, { ...CARD_WORDS, fontSize: '28px', fontStyle: 'bold' })
+      this.add.text(0, -256, WORDS.gameName + ': ' + WORDS.tagline, { ...CARD_WORDS, fontSize: '26px', fontStyle: 'bold' })
         .setOrigin(0.5);
-      this.add.text(0, -202, intro.title, { ...CARD_TITLE, fontSize: '44px' }).setOrigin(0.5);
-      pictures.forEach((picture, i) => this.add.image((i - 2) * 124, -124, picture).setDisplaySize(92, 92));
-      this.add.text(-560, -64, intro.words, { ...CARD_WORDS, fontSize: '29px', wordWrap: { width: 1120 } });
+      this.add.text(0, -212, intro.title, { ...CARD_TITLE, fontSize: '40px' }).setOrigin(0.5);
 
-      // Skip on the left, full screen in the middle (where the phone allows it), Next on the right
-      const next = makeButton(this, 392, 234, 336, 76, isLast ? WORDS.letsGo : WORDS.next, 1);
-      next.on('pointerdown', () => {
-        card.destroy();
-        if (!isLast) this.openIntro(number + 1);
-      });
-      if (!isLast) makeButton(this, -392, 234, 336, 76, WORDS.skip, 1).on('pointerdown', () => card.destroy());
-      makeFullScreenButton(this, 0, 234, 376, 76, 1, true);
+      // A row of five pictures, with its words underneath
+      const addPart = (pictures, words, y) => {
+        pictures.forEach((picture, i) => this.add.image((i - 2) * 124, y, picture).setDisplaySize(84, 84));
+        this.add.text(0, y + 48, words, { ...CARD_WORDS, fontSize: '28px', align: 'center', wordWrap: { width: 1140 } })
+          .setOrigin(0.5, 0);
+      };
+      addPart(['minor_cut', 'sprain_or_faint', 'walking_wounded', 'stretcher_case', 'cardiac_arrest'], intro.casualties, -142);
+      addPart(['cycle_responder', 'tent_simple', 'rrv_car', 'tent_marquee', 'ambulance'], intro.units, 48);
+
+      // Full screen on the left (where the phone allows it), Let's go on the right
+      makeFullScreenButton(this, -392, 238, 376, 72, 1, true);
+      makeButton(this, 392, 238, 336, 72, WORDS.letsGo, 1).on('pointerdown', () => card.destroy());
     });
   }
 }

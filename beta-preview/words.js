@@ -11,23 +11,15 @@ const WORDS = {
   gameName: 'ED Defence',
   tagline: 'Protect your A&E Dept!',
 
-  // The two cards shown when the game opens
-  intro: [
-    {
-      title: 'A game with a hint of reality',
-      words: 'Whether it\'s at a festival, fun run, triathlon or another event, people are getting hurt.\n\n' +
-             'All of the casualties are heading for the same place: the Emergency Department (ED) at your ' +
-             'local hospital (the A&E).',
-    },
-    {
-      title: 'Pre-hospital care',
-      words: 'You\'re a pre-hospital provider, and the medical cover you put in place will make a crucial ' +
-             'difference. If too many people reach A&E untreated, its capacity will be used up - ' +
-             '"ED overwhelmed!"\n\n' +
-             'Treat the casualties before they reach ED by deploying first aid tents, cycle responders, ' +
-             'response vehicles and ambulances along the route.',
-    },
-  ],
+  // The card shown when the game opens. The casualties' pictures go above the
+  // first words and the units' pictures above the second (up to three lines each).
+  intro: {
+    title: 'A game with a hint of reality',
+    casualties: 'People are getting hurt at festivals, fun runs and other events. And they\'re all heading ' +
+                'straight to A&E - your local hospital\'s Emergency Department (ED)!',
+    units: 'As a pre-hospital medical provider, you need to deploy your first aid units along the route ' +
+           'and treat the casualties to stop your ED being overwhelmed!',
+  },
 
   // The "How to play" card
   howToPlay: {
@@ -186,7 +178,6 @@ const WORDS = {
 
   tryAgain: 'Try again',
   next: 'Next',
-  skip: 'Skip',
   letsGo: 'Let\'s go',
   close: 'Close',
 };
