@@ -25,6 +25,7 @@
 //  STEP 22: Level 1 replaces the Basic Tutorial. The player chooses where most of the
 //           tents go, and the level ends with stars and an "Unlocked!" card.
 //  STEP 23: Levels 2 to 6 replace the other two tutorials
+//  STEP 24: saved progress: the best result for each map, its stars, and locked maps
 //
 //  Most maps are 16 tiles wide and 9 tiles tall. Each tile is 64 pixels,
 //  so those maps are 1024 x 576 pixels. The side panel adds 208 pixels on the right.
@@ -43,7 +44,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 25';
+const VERSION = 'v0.3 test 26';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -490,12 +491,11 @@ const TOWER_TYPES = {
 //   towers:      which towers are in the side panel
 //   startTower:  which one is picked at first
 //   steps:       what happens, one step at a time
-//   stars:       the ED capacity that must be left for [two, three] stars
 //   newCasualty: a casualty type that gets a name tag the first time it appears
 //   unlocks:     what the "Unlocked!" card shows after a win. Any of these:
 //                picture (the new unit), ground (pictures of the squares it opens up),
 //                casualty (the next casualty type), choices: true (who to treat first),
-//                maps: true (the event maps)
+//                maps: true (the event maps, with only the first one open)
 //   opening:     the same kind of card, shown before the level begins. Its words are in the
 //                "opening" part of the level's words.
 //   tryAgain:    where a new try begins, so that nobody repeats the instructions:
@@ -578,7 +578,6 @@ const LEVELS = {
     ],
     opening: { picture: 'tent_simple', ground: ['grass'], casualty: 'minor_cut' },
     newCasualty: 'minor_cut',
-    stars: [300, 450],
     unlocks: { picture: 'cycle_responder', ground: ['narrow_earth_corners', 'rough_earth'], casualty: 'sprain_or_faint' },
     tryAgain: { step: 'secondWave', wave: 2, points: 84, towers: [['tent_simple', 6, 2]] },
     steps: [
@@ -620,7 +619,6 @@ const LEVELS = {
       { gap: 1.4, list: [...many('sprain_or_faint', 4), ...many('minor_cut', 10)] },
     ],
     newCasualty: 'sprain_or_faint',
-    stars: [300, 450],
     unlocks: { picture: 'rrv_car', ground: ['rough_earth'], casualty: 'walking_wounded' },
     tryAgain: { step: 'threeWaves', wave: 1, points: 120, towers: [] },
     steps: [
@@ -657,7 +655,6 @@ const LEVELS = {
       { gap: 1.6, list: [...many('minor_cut', 6), ...many('sprain_or_faint', 4), ...many('walking_wounded', 8)] },
     ],
     newCasualty: 'walking_wounded',
-    stars: [300, 450],
     unlocks: { picture: 'ambulance', ground: ['grass'], casualty: 'stretcher_case' },
     tryAgain: { step: 'threeWaves', wave: 1, points: 135, towers: [] },
     steps: [
@@ -705,7 +702,6 @@ const LEVELS = {
                          ...many('stretcher_case', 2), ...many('sprain_or_faint', 5)] },
     ],
     newCasualty: 'stretcher_case',
-    stars: [300, 450],
     unlocks: { picture: 'tent_marquee', ground: ['grass'] },
     tryAgain: { step: 'threeWaves', wave: 1, points: 210, towers: [] },
     steps: [
@@ -749,7 +745,6 @@ const LEVELS = {
       { gap: 0.9, list: [...many('walking_wounded', 5), 'stretcher_case', ...many('minor_cut', 10),
                          ...many('stretcher_case', 2), ...many('sprain_or_faint', 5), ...many('walking_wounded', 7)] },
     ],
-    stars: [300, 450],
     unlocks: { picture: 'ambulance', choices: true },
     tryAgain: { step: 'threeWaves', wave: 1, points: 260, towers: [] },
     steps: [
@@ -786,7 +781,6 @@ const LEVELS = {
       { gap: 0.65, list: stretcherCrowd(12) },
     ],
     bigFinish: true,   // twice as many green crosses on the stars card
-    stars: [300, 450],
     unlocks: { maps: true, casualty: 'cardiac_arrest' },
     tryAgain: { step: 'threeWaves', wave: 1, points: 270, towers: [] },
     steps: [
@@ -850,6 +844,94 @@ function choosePatient(tower, casualties) {
 // takes away whatever treatment they still need.
 const ED_CAPACITY = 500;
 
+// The ED capacity that must be left for two and for three stars. Any win gets one star.
+// A map can have limits of its own: give it, for example,  stars: [300, 500],
+const STARS = [300, 450];
+
+// STEP 24: the order the maps are played in. Winning one unlocks the next.
+// The levels come first, then the events, from easier to harder.
+const EVENT_ORDER = ['festival', 'park', 'triathlon', 'two_gates', 'fun_run'];
+const PLAY_ORDER = [...Object.keys(LEVELS), ...EVENT_ORDER];
+
+// -------------------------------------------------------------
+//  STEP 24: saved progress. It is kept by the browser ("localStorage"), so it stays
+//  on this phone and is still there after the game is closed.
+//  We save the best ED capacity left on each map, not the number of stars. If the
+//  limits in STARS change one day, everybody's stars are then still right.
+// -------------------------------------------------------------
+const progress = {
+  storageName: 'ed-defence-beta-progress',   // the live game needs a different name, to keep the two apart
+  best: {},              // for each map that has been won: the most ED capacity left
+  everythingOpen: false, // has the player tapped "Unlock everything"?
+  canSave: true,         // some browsers don't allow saving, for example in private windows
+
+  load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.storageName)) || {};
+      for (const key of PLAY_ORDER) {
+        const best = saved.best && saved.best[key];
+        if (Number.isFinite(best)) this.best[key] = best;
+      }
+      this.everythingOpen = saved.everythingOpen === true;
+    } catch (error) {
+      // Nothing we can read, so start afresh. save() finds out whether saving works.
+    }
+    this.save();
+  },
+
+  save() {
+    try {
+      localStorage.setItem(this.storageName, JSON.stringify({ best: this.best, everythingOpen: this.everythingOpen }));
+      this.canSave = true;
+    } catch (error) {
+      this.canSave = false;   // the game still works, but forgets everything when it is closed
+    }
+  },
+
+  // A map was won. A weaker result never replaces a better one.
+  recordWin(key, edCapacity) {
+    this.best[key] = Math.max(edCapacity, this.best[key] ?? 0);
+    this.save();
+  },
+
+  setEverythingOpen(open) {
+    this.everythingOpen = open;
+    this.save();
+  },
+
+  reset() {
+    this.best = {};
+    this.everythingOpen = false;
+    this.save();
+  },
+
+  isWon(key) {
+    return this.best[key] !== undefined;
+  },
+
+  hasWins() {
+    return Object.keys(this.best).length > 0;
+  },
+
+  // Open: the first map, any map already won, and the one after a map that was won
+  isOpen(key) {
+    const before = PLAY_ORDER[PLAY_ORDER.indexOf(key) - 1];
+    return this.everythingOpen || !before || this.isWon(key) || this.isWon(before);
+  },
+
+  stars(key) {
+    return this.isWon(key) ? starsFor(key, this.best[key]) : 0;
+  },
+};
+
+// How many stars is a win worth, with this much ED capacity left?
+function starsFor(key, edCapacity) {
+  const limits = ALL_MAPS[key].stars || STARS;
+  return 1 + limits.filter(needed => edCapacity >= needed).length;
+}
+
+progress.load();
+
 // STEP 4: care points (the money of the game)
 const START_CARE_POINTS = 100;   // enough for 2 tents
 
@@ -880,6 +962,32 @@ function makeButton(scene, x, y, width, height, words, depth, fontSize = 26) {
   scene.add.text(x, y, words, { fontFamily: FONT, fontSize: fontSize + 'px', fontStyle: 'bold', color: '#ffffff', align: 'center' })
     .setOrigin(0.5).setDepth(depth + 1);
   return box;
+}
+
+// STEP 24: a row of three small stars, with the earned ones in gold
+function drawStarRow(scene, x, y, earned) {
+  for (let i = 0; i < 3; i++) {
+    const gold = i < earned;
+    scene.add.star(x + (i - 1) * 36, y, 5, 7, 15, gold ? 0xffd54f : 0x3a4a42)
+      .setStrokeStyle(2, gold ? 0xfff3c4 : 0x8ea79a);
+  }
+}
+
+// STEP 24: a padlock, for maps that are still locked
+function drawPadlock(scene, x, y) {
+  const lock = scene.add.graphics({ x, y });
+  lock.lineStyle(4, 0xb9c9c0, 1);
+  lock.beginPath().arc(0, -8, 9, Math.PI, 0).strokePath();
+  lock.lineBetween(-9, -8, -9, 0).lineBetween(9, -8, 9, 0);
+  lock.fillStyle(0xb9c9c0, 1).fillRoundedRect(-14, -2, 28, 22, 3);
+}
+
+// STEP 24: words that can be tapped, for things that shouldn't look like a big button.
+// The area you can tap is larger than the words, to suit a finger.
+function makeLink(scene, x, y, words) {
+  const text = scene.add.text(x, y, words, { fontFamily: FONT, fontSize: '21px', color: '#ffffff' }).setOrigin(0.5);
+  scene.add.rectangle(x, y + 13, text.width, 1, 0xffffff);
+  return scene.add.rectangle(x, y, text.width + 40, 38, 0xffffff, 0.001).setInteractive();
 }
 
 // The full-screen button. Tapping it hides the browser's bars, so the game can
@@ -1099,37 +1207,31 @@ class ChooseMapScene extends Phaser.Scene {
       fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff',
     });
 
-    // Without the hard modes there is room to spread the rows out
-    const levelsTop = HARD_MODES_ON ? 80 : 104;
-    const mapsTop = HARD_MODES_ON ? 194 : 284;
-
-    // STEP 23: one big button for the first level, and small ones to go straight to another.
-    // The levels always use the normal mode.
-    Object.keys(LEVELS).forEach((key, i) => {
-      const box = i === 0
-        ? makeButton(this, 36 + 556 / 2, levelsTop + 66, 556, 64, WORDS.startScreen.firstLevel, 1, 26)
-        : makeButton(this, 604 + 108 / 2 + (i - 1) * 121, levelsTop + 66, 108, 64, String(i + 1), 1, 28);
-      box.setFillStyle(0x1565c0);
-      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key }));
-    });
-
-    // One button per map, side by side
-    heading(mapsTop, WORDS.startScreen.maps);
+    // The hard modes need a row of their own, so with them everything else is lower and closer
+    const rowHeight = HARD_MODES_ON ? 72 : 100;
+    const levelsTop = HARD_MODES_ON ? 106 : 132;
+    const eventsTop = HARD_MODES_ON ? 216 : 298;
+    const headingUp = HARD_MODES_ON ? 30 : 42;   // how far each heading is above its row
     let modeKey = HARD_MODES_ON ? this.registry.get('modeKey') || 'normal' : 'normal';
-    const keys = Object.keys(MAPS);
-    keys.forEach((key, i) => {
-      const map = MAPS[key];
-      const x = width / 2 + (i - (keys.length - 1) / 2) * 234;
-      const box = makeButton(this, x, mapsTop + 74, 220, 84, map.name + '\n' + map.waves.length + ' waves', 1, 22);
-      box.on('pointerdown', () => this.scene.start('MapScene', { mapKey: key, modeKey }));
+
+    // STEP 24: one row for the levels and one for the events. The levels always use the normal mode.
+    const next = PLAY_ORDER.find(key => !progress.isWon(key));   // the first map not won yet
+    const addRow = (keys, top, width, gap, colour, start) => keys.forEach((key, i) => {
+      const x = 36 + width / 2 + i * (width + gap);
+      const name = LEVELS[key] ? WORDS.startScreen.level + (i + 1) : MAPS[key].name;
+      this.addMapButton(key, name, x, top, width, rowHeight, colour, key === next, () => start(key));
     });
+    heading(levelsTop - headingUp, WORDS.startScreen.levels);
+    addRow(Object.keys(LEVELS), levelsTop, 180, 16, 0x1565c0, key => this.scene.start('MapScene', { mapKey: key }));
+    heading(eventsTop - headingUp, WORDS.startScreen.events);
+    addRow(EVENT_ORDER, eventsTop, 216, 20, 0x1b3a2a, key => this.scene.start('MapScene', { mapKey: key, modeKey }));
 
     // STEP 18: one button per mode. The registry is Phaser's shared notebook: it keeps
     // the chosen mode while we go to a map and back.
     if (HARD_MODES_ON) {
-      heading(328, WORDS.startScreen.modes);
+      heading(302, WORDS.startScreen.modes);
       const modeButtons = {};
-      const summary = this.add.text(width / 2, 446, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
+      const summary = this.add.text(width / 2, 412, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
         .setOrigin(0.5);
       // Outline the chosen mode in yellow and show its summary
       const pickMode = key => {
@@ -1143,18 +1245,73 @@ class ChooseMapScene extends Phaser.Scene {
       };
       Object.keys(MODES).forEach((key, i) => {
         const x = width / 2 + (i - 1) * 392;
-        modeButtons[key] = makeButton(this, x, 395, 376, 58, MODES[key].name, 1, 24);
+        modeButtons[key] = makeButton(this, x, 361, 376, 58, MODES[key].name, 1, 24);
         modeButtons[key].on('pointerdown', () => pickMode(key));
       });
       pickMode(modeKey);
     }
 
-    makeButton(this, width / 2 - 392, 518, 376, 72, WORDS.howToPlay.title, 1)
+    makeButton(this, width / 2 - 392, 476, 376, 72, WORDS.howToPlay.title, 1)
       .on('pointerdown', () => openHowToPlay(this));
-    makeFullScreenButton(this, width / 2 + 392, 518, 376, 72, 1, true);
+    makeFullScreenButton(this, width / 2 + 392, 476, 376, 72, 1, true);
+    this.addProgressLinks(width / 2);
 
-    // STEP 19: the intro, only the first time this screen appears
-    if (!this.registry.get('introSeen')) this.openIntro();
+    // STEP 19: the intro, only the first time this screen appears.
+    // STEP 24: somebody who has already won a map doesn't need it.
+    if (!this.registry.get('introSeen') && !progress.hasWins()) this.openIntro();
+  }
+
+  // STEP 24: the button for one map, with its stars, or a padlock if it is still locked
+  addMapButton(key, name, x, top, width, height, colour, isNext, start) {
+    const open = progress.isOpen(key);
+    const highlight = isNext && open;
+    const box = this.add.rectangle(x, top + height / 2, width, height, open ? colour : 0x27573c)
+      .setStrokeStyle(highlight ? 6 : 3, highlight ? 0xffd54f : 0xffffff, highlight ? 1 : open ? 0.8 : 0.3)
+      .setInteractive();
+    this.add.text(x, top + height * 0.3, name, { fontFamily: FONT, fontSize: '25px', fontStyle: 'bold', color: '#ffffff' })
+      .setOrigin(0.5).setAlpha(open ? 1 : 0.55);
+    const middle = top + height * 0.7;
+    if (open) drawStarRow(this, x, middle, progress.stars(key));
+    else drawPadlock(this, x, middle);
+
+    // A yellow tag on the top edge shows where to go next
+    if (highlight) {
+      const tag = this.add.text(x, top, progress.hasWins() ? WORDS.startScreen.next : WORDS.startScreen.startHere,
+        { fontFamily: FONT, fontSize: '18px', fontStyle: 'bold', color: '#1b3a2a' }).setOrigin(0.5).setDepth(2);
+      this.add.graphics().setDepth(1).fillStyle(0xffd54f, 1)
+        .fillRoundedRect(x - tag.width / 2 - 12, top - 14, tag.width + 24, 28, 14);
+    }
+
+    box.on('pointerdown', () => {
+      if (open) start();
+      else this.savedText.setText(WORDS.startScreen.locked).setColor('#ffd54f');
+    });
+  }
+
+  // STEP 24: "Unlock everything", "Reset progress", and a line that says what is saved
+  addProgressLinks(x) {
+    const words = WORDS.startScreen;
+    makeLink(this, x, 457, progress.everythingOpen ? words.useLocks : words.unlockEverything).on('pointerdown', () => {
+      progress.setEverythingOpen(!progress.everythingOpen);
+      this.scene.restart();
+    });
+    if (progress.hasWins()) makeLink(this, x, 496, words.reset).on('pointerdown', () => this.askReset());
+    this.savedText = this.add.text(x, 546, progress.canSave ? words.saved : words.notSaved,
+      { fontFamily: FONT, fontSize: '18px', color: '#cfe3d6' }).setOrigin(0.5);
+  }
+
+  // Resetting can't be undone, so ask first
+  askReset() {
+    const words = WORDS.startScreen;
+    const card = openCard(this, 760, 320, () => {
+      this.add.text(0, -104, words.resetTitle, CARD_TITLE).setOrigin(0.5);
+      this.add.text(0, -34, words.resetWords, { ...CARD_WORDS, fontSize: '24px', align: 'center' }).setOrigin(0.5);
+      makeButton(this, -170, 82, 300, 76, words.resetNo, 1).on('pointerdown', () => card.destroy());
+      makeButton(this, 170, 82, 300, 76, words.resetYes, 1).setFillStyle(0xb71c1c).on('pointerdown', () => {
+        progress.reset();
+        this.scene.restart();
+      });
+    });
   }
 
   // STEP 19: show the intro card: the casualties, then the units that treat them
@@ -1643,7 +1800,7 @@ class MapScene extends Phaser.Scene {
 
   // Does this game need a "Start wave" button? Remote Medic does, and so do the levels.
   hasStartButton() {
-    return this.mode.placeBetweenWavesOnly === true || this.map.stars !== undefined;
+    return this.mode.placeBetweenWavesOnly === true || this.map.steps !== undefined;
   }
 
   // STEP 18: the "Start wave" button, at the bottom of the panel
@@ -2094,7 +2251,7 @@ class MapScene extends Phaser.Scene {
   // in Level 1 it says so in words, for longer, and flashes the number in the side panel)
   showReward(patient) {
     const explain = this.map.words && this.map.words.carePoints && !this.pointsExplained;
-    const plus = this.add.text(patient.x, patient.y - 20, '+' + (this.map.stars ? patient.reward : ''), {
+    const plus = this.add.text(patient.x, patient.y - 20, '+' + (this.map.steps ? patient.reward : ''), {
       fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#1a9e3a',
     }).setOrigin(0.5).setDepth(11);
     if (explain) {
@@ -2121,15 +2278,16 @@ class MapScene extends Phaser.Scene {
     this.lossExplained = true;
   }
 
-  // How many stars has the player earned? Any win gets at least one.
-  starsEarned() {
-    return 1 + this.map.stars.filter(needed => this.edCapacity >= needed).length;
-  }
-
-  // The card after winning a level: the stars pop up one after another
+  // The card after a win: the stars pop up one after another.
+  // STEP 24: the events have it too, and the result is saved.
   openStars() {
     const words = WORDS.levels;
-    const earned = this.starsEarned();
+    const earned = starsFor(this.mapKey, this.edCapacity);
+    const bestBefore = progress.best[this.mapKey];   // undefined if this is the first win
+    const nextMap = PLAY_ORDER[PLAY_ORDER.indexOf(this.mapKey) + 1];
+    const nextWasOpen = !nextMap || progress.isOpen(nextMap);
+    progress.recordWin(this.mapKey, this.edCapacity);
+
     const card = openCard(this, 860, 480, () => {
       this.add.text(0, -186, words.won, { ...CARD_TITLE, fontSize: '46px' }).setOrigin(0.5);
       for (let i = 0; i < 3; i++) {
@@ -2137,12 +2295,22 @@ class MapScene extends Phaser.Scene {
         this.add.star(x, y, 5, 27, 62, 0x3a4a42).setStrokeStyle(3, 0x55665d);   // the empty place
         if (i < earned) this.popStar(this.add.star(x, y, 5, 27, 62, 0xffd54f).setStrokeStyle(4, 0xfff3c4), 300 + i * 450);
       }
-      this.add.text(0, 38, words.capacityLeft + this.edCapacity, { ...CARD_WORDS, fontSize: '28px', fontStyle: 'bold' })
+      const best = bestBefore === undefined ? '' : '   •   ' + words.bestBefore + bestBefore;
+      this.add.text(0, 34, words.capacityLeft + this.edCapacity + best, { ...CARD_WORDS, fontSize: '28px', fontStyle: 'bold' })
         .setOrigin(0.5);
-      this.add.text(0, 80, words.starsMean, { ...CARD_WORDS, fontSize: '23px' }).setOrigin(0.5);
-      makeButton(this, -170, 172, 300, 76, words.playAgain, 1).on('pointerdown', () => this.playAgain(true));
-      const next = makeButton(this, 170, 172, 300, 76, WORDS.next, 1).setFillStyle(0x2e7d4f);
-      next.on('pointerdown', () => { card.destroy(); this.openUnlocked(); });
+      this.add.text(0, 72, words.starsMean, { ...CARD_WORDS, fontSize: '23px' }).setOrigin(0.5);
+      // A level has a whole card for what it unlocks. An event only needs a line.
+      const level = this.map.steps !== undefined;
+      if (!level && !nextWasOpen) {
+        this.add.text(0, 108, words.unlocked + ALL_MAPS[nextMap].name + '!', { ...CARD_TITLE, fontSize: '26px' }).setOrigin(0.5);
+      }
+      makeButton(this, -170, 178, 300, 76, words.playAgain, 1).on('pointerdown', () => this.playAgain(level));
+      const next = makeButton(this, 170, 178, 300, 76, level ? WORDS.next : words.chooseMap, 1).setFillStyle(0x2e7d4f);
+      next.on('pointerdown', () => {
+        if (!level) { this.scene.start('ChooseMapScene'); return; }
+        card.destroy();
+        this.openUnlocked();
+      });
     });
     this.burstOfCrosses(card, earned);
   }
@@ -2172,10 +2340,14 @@ class MapScene extends Phaser.Scene {
     return openCard(this, 1000, 560, () => {
       this.add.text(0, -236, words.unlockedTitle, { ...CARD_TITLE, fontSize: '42px' }).setOrigin(0.5);
       if (maps) {
-        // The five event maps, side by side
-        Object.values(MAPS).forEach((map, i) => {
-          const x = (i - 2) * 190;
-          this.drawSmallMap(map, x - 84, -186, 168);
+        // The five event maps, side by side. Any that are still locked are darker, with a padlock.
+        EVENT_ORDER.forEach((key, i) => {
+          const map = MAPS[key], x = (i - 2) * 190;
+          const height = this.drawSmallMap(map, x - 84, -186, 168);
+          if (!progress.isOpen(key)) {
+            this.add.rectangle(x - 84, -186, 168, height, 0x0f1512, 0.65).setOrigin(0, 0);
+            drawPadlock(this, x, -186 + height / 2);
+          }
           this.add.text(x, -72, map.name, { ...CARD_WORDS, fontSize: '20px', fontStyle: 'bold' }).setOrigin(0.5);
         });
       } else {
@@ -2220,7 +2392,7 @@ class MapScene extends Phaser.Scene {
     });
   }
 
-  // A small drawing of a map: one coloured square for each of its letters
+  // A small drawing of a map: one coloured square for each of its letters. Gives back its height.
   drawSmallMap(map, left, top, width) {
     const colours = { P: 0x8aa2a8, S: 0xa8dcf5, W: 0x4aa8d8, H: 0xffffff, B: 0x1e7a46,
                       R: 0xb97a3d, N: 0xb97a3d, r: 0xe2cf9a, n: 0xe2cf9a };
@@ -2230,6 +2402,7 @@ class MapScene extends Phaser.Scene {
       picture.fillStyle(colours[letter] ?? 0x2ecc71, 1).fillRect(left + col * size, top + row * size, size + 0.5, size + 0.5);
     }));
     picture.lineStyle(3, 0xffffff, 0.8).strokeRect(left, top, width, map.grid.length * size);
+    return map.grid.length * size;
   }
 
   // Make something pop up from nothing, after a wait in milliseconds
@@ -2265,10 +2438,11 @@ class MapScene extends Phaser.Scene {
     if (level) {
       this.stepGlow.clear();
       for (const thing of [this.strip, this.stripWords, this.stepLabel]) thing.setVisible(false);
-      if (won) {
-        this.openStars();
-        return;
-      }
+    }
+    // STEP 24: stars and unlocking belong to the normal mode. The hard modes keep their own last words.
+    if (won && this.modeKey === 'normal') {
+      this.openStars();
+      return;
     }
     const colour = won ? 0x1b5e20 : 0xb71c1c;
     const cx = this.mapWidth / 2, cy = this.mapHeight / 2;
@@ -2772,7 +2946,7 @@ class MapScene extends Phaser.Scene {
       if (casualty.reachedED) {
         const lost = Math.round(casualty.healthNeeded);   // whole numbers only
         this.edCapacity -= lost;
-        if (this.map.stars && lost > 0) this.showLoss(lost);   // STEP 22
+        if (this.map.steps && lost > 0) this.showLoss(lost);   // STEP 22
         this.cameras.main.shake(150, 0.004);   // a little shake so you notice
       }
     }

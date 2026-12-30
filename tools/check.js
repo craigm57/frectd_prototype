@@ -174,7 +174,19 @@ function installCheck() {
     return { problems, ed: scene.edCapacity };
   }
 
-  window.CHECK = { maps: Object.keys(MAPS), levels: Object.keys(levels), checkMap, checkLevel, playLevel,
+  // STEP 24 of the game: is every map in the playing order, exactly once?
+  function checkOrder() {
+    if (typeof PLAY_ORDER === 'undefined') return [];   // an older copy of the game
+    const problems = [];
+    for (const key of Object.keys(all)) {
+      const times = PLAY_ORDER.filter(name => name === key).length;
+      if (times !== 1) problems.push(`${key} is in the playing order ${times} times, instead of once`);
+    }
+    for (const key of PLAY_ORDER) if (!all[key]) problems.push(`the playing order has an unknown map "${key}"`);
+    return problems;
+  }
+
+  window.CHECK = { maps: Object.keys(MAPS), levels: Object.keys(levels), checkMap, checkLevel, checkOrder, playLevel,
     version: typeof VERSION === 'string' ? VERSION : 'no version number' };
 }
 
@@ -204,6 +216,7 @@ function installCheck() {
     for (const problem of problems) console.log('      - ' + problem);
   };
 
+  await run('playing order', 'checkOrder');
   for (const key of [...maps, ...levels]) await run(`${key}: map`, 'checkMap', key);
   for (const key of levels) {
     await run(`${key}: steps and words`, 'checkLevel', key);

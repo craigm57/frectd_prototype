@@ -65,8 +65,21 @@ const WORDS = {
   },
 
   startScreen: {
-    firstLevel: 'Start here: Level 1',
-    maps: 'Full levels (test version)',
+    levels: 'Levels',
+    events: 'Events',
+    level: 'Level ',                   // comes before the level's number
+    startHere: 'Start here',           // the tag on the first map...
+    next: 'Next',                      // ...and later on the next one to play
+    locked: 'Still locked. Win the one before it first.',
+    saved: 'Your progress is saved on this phone only.',
+    notSaved: 'This browser can\'t save your progress.',
+    unlockEverything: 'Unlock everything',
+    useLocks: 'Use the locks again',   // takes the place of "Unlock everything" once it has been tapped
+    reset: 'Reset progress',
+    resetTitle: 'Reset your progress?',
+    resetWords: 'All your stars will be lost,\nand you start again from Level 1.',
+    resetNo: 'Keep my stars',
+    resetYes: 'Reset',
     modes: 'If Normal mode is too easy, select a hard mode before you choose your map.',
   },
 
@@ -96,14 +109,16 @@ const WORDS = {
     cardiac_arrest: 'Cardiac arrest',
   },
 
-  // Said at the end of every level
+  // Said at the end of every level, and after winning an event
   levels: {
     won: 'ED protected!',
     capacityLeft: 'ED capacity left: ',
+    bestBefore: 'Best before: ',       // comes before the player's earlier best
+    unlocked: 'Unlocked: ',            // comes before the next event's name
     starsMean: 'The more ED capacity left, the more stars',
     playAgain: 'Play again',
     tryItOut: 'Try it out',
-    chooseMap: 'Choose a map',         // after the last level
+    chooseMap: 'Choose a map',         // after the last level, and after an event
     newCasualty: 'New casualty: ',     // comes before the casualty's name
     lost: 'Try more units, or different squares.',
   },
@@ -180,7 +195,7 @@ const WORDS = {
     staysOnFirst: 'On First: catches anyone who gets past',
     lastWave: 'Last wave: the biggest yet. Good luck!',
     lost: 'Try other units, squares or priorities.',
-    unlockedTitle: 'Unlocked: all the full levels!',
+    unlockedTitle: 'Unlocked: the first event, Festival!',
     unlockedCasualty: 'The most serious of all, and needs constant treatment.',
   },
 

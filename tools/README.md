@@ -13,6 +13,7 @@ Set up, the first time only:
 
 Takes a few seconds and ends with PASS or FAIL. Run it after every change. It checks:
 
+- every map and level is in the playing order once
 - every map and level is drawn properly: rows of equal length, routes that stay on the
   path, the hospital in the right place, and only casualties that exist
 - every level's steps, words and "try again" point fit together
