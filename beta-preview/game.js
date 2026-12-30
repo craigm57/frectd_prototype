@@ -44,7 +44,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 26';
+const VERSION = 'v0.3 test 27';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -968,18 +968,25 @@ function makeButton(scene, x, y, width, height, words, depth, fontSize = 26) {
 function drawStarRow(scene, x, y, earned) {
   for (let i = 0; i < 3; i++) {
     const gold = i < earned;
-    scene.add.star(x + (i - 1) * 36, y, 5, 7, 15, gold ? 0xffd54f : 0x3a4a42)
+    scene.add.star(x + (i - 1) * 32, y, 5, 6.5, 14, gold ? 0xffd54f : 0x3a4a42)
       .setStrokeStyle(2, gold ? 0xfff3c4 : 0x8ea79a);
   }
 }
 
-// STEP 24: a padlock, for maps that are still locked
-function drawPadlock(scene, x, y) {
+// STEP 24: a small padlock
+function drawPadlock(scene, x, y, colour) {
   const lock = scene.add.graphics({ x, y });
-  lock.lineStyle(4, 0xb9c9c0, 1);
-  lock.beginPath().arc(0, -8, 9, Math.PI, 0).strokePath();
-  lock.lineBetween(-9, -8, -9, 0).lineBetween(9, -8, 9, 0);
-  lock.fillStyle(0xb9c9c0, 1).fillRoundedRect(-14, -2, 28, 22, 3);
+  lock.lineStyle(2.5, colour, 1);
+  lock.beginPath().arc(0, -3, 4.5, Math.PI, 0).strokePath();
+  lock.lineBetween(-4.5, -3, -4.5, 1).lineBetween(4.5, -3, 4.5, 1);
+  lock.fillStyle(colour, 1).fillRoundedRect(-7, 0, 14, 10, 2);
+}
+
+// STEP 24: a small padlock on a pale triangle, for the top right corner of a locked map.
+// The rest of it stays bright, so the name is easy to read.
+function drawCornerLock(scene, right, top) {
+  scene.add.graphics().fillStyle(0xe8f1ec, 1).fillTriangle(right - 44, top, right, top, right, top + 44);
+  drawPadlock(scene, right - 13, top + 11, 0x1b3a2a);
 }
 
 // STEP 24: words that can be tapped, for things that shouldn't look like a big button.
@@ -1207,31 +1214,45 @@ class ChooseMapScene extends Phaser.Scene {
       fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff',
     });
 
-    // The hard modes need a row of their own, so with them everything else is lower and closer
-    const rowHeight = HARD_MODES_ON ? 72 : 100;
-    const levelsTop = HARD_MODES_ON ? 106 : 132;
-    const eventsTop = HARD_MODES_ON ? 216 : 298;
-    const headingUp = HARD_MODES_ON ? 30 : 42;   // how far each heading is above its row
+    // Without the hard modes there is room to spread the rows out
+    const levelsTop = HARD_MODES_ON ? 88 : 116;
+    const eventsTop = HARD_MODES_ON ? 222 : 316;
     let modeKey = HARD_MODES_ON ? this.registry.get('modeKey') || 'normal' : 'normal';
 
-    // STEP 24: one row for the levels and one for the events. The levels always use the normal mode.
-    const next = PLAY_ORDER.find(key => !progress.isWon(key));   // the first map not won yet
-    const addRow = (keys, top, width, gap, colour, start) => keys.forEach((key, i) => {
-      const x = 36 + width / 2 + i * (width + gap);
-      const name = LEVELS[key] ? WORDS.startScreen.level + (i + 1) : MAPS[key].name;
-      this.addMapButton(key, name, x, top, width, rowHeight, colour, key === next, () => start(key));
+    // STEP 24: the first map that is not won yet is the one to play next
+    const next = PLAY_ORDER.find(key => !progress.isWon(key));
+    const levels = Object.keys(LEVELS);
+
+    // STEP 23: the levels. The next one to play has a big button that invites the player in,
+    // and the others are small. Once they are all won, they are all the same size.
+    // The levels always use the normal mode.
+    const nextIsLevel = levels.includes(next);
+    let left = 36;
+    levels.forEach((key, i) => {
+      const big = key === next;
+      const width = big ? 556 : nextIsLevel ? 108 : 180;
+      const number = String(i + 1);
+      const name = !big ? number
+        : (i === 0 ? WORDS.startScreen.startHere : WORDS.startScreen.next) + ': ' + WORDS.startScreen.level + number;
+      this.addMapButton(key, { name, left, top: levelsTop, width, colour: 0x1565c0 },
+        () => this.scene.start('MapScene', { mapKey: key }));
+      left += width + (nextIsLevel ? 12.8 : 16);
     });
-    heading(levelsTop - headingUp, WORDS.startScreen.levels);
-    addRow(Object.keys(LEVELS), levelsTop, 180, 16, 0x1565c0, key => this.scene.start('MapScene', { mapKey: key }));
-    heading(eventsTop - headingUp, WORDS.startScreen.events);
-    addRow(EVENT_ORDER, eventsTop, 216, 20, 0x1b3a2a, key => this.scene.start('MapScene', { mapKey: key, modeKey }));
+
+    // One button per event, side by side
+    heading(eventsTop - 32, WORDS.startScreen.events);
+    EVENT_ORDER.forEach((key, i) => {
+      const name = MAPS[key].name, waves = MAPS[key].waves.length + WORDS.startScreen.waves;
+      this.addMapButton(key, { name, waves, left: 38 + i * 234, top: eventsTop, width: 220, colour: 0x1b3a2a,
+                               highlight: key === next }, () => this.scene.start('MapScene', { mapKey: key, modeKey }));
+    });
 
     // STEP 18: one button per mode. The registry is Phaser's shared notebook: it keeps
     // the chosen mode while we go to a map and back.
     if (HARD_MODES_ON) {
-      heading(302, WORDS.startScreen.modes);
+      heading(328, WORDS.startScreen.modes);
       const modeButtons = {};
-      const summary = this.add.text(width / 2, 412, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
+      const summary = this.add.text(width / 2, 438, '', { fontFamily: FONT, fontSize: '20px', color: '#ffffff' })
         .setOrigin(0.5);
       // Outline the chosen mode in yellow and show its summary
       const pickMode = key => {
@@ -1245,15 +1266,15 @@ class ChooseMapScene extends Phaser.Scene {
       };
       Object.keys(MODES).forEach((key, i) => {
         const x = width / 2 + (i - 1) * 392;
-        modeButtons[key] = makeButton(this, x, 361, 376, 58, MODES[key].name, 1, 24);
+        modeButtons[key] = makeButton(this, x, 392, 376, 58, MODES[key].name, 1, 24);
         modeButtons[key].on('pointerdown', () => pickMode(key));
       });
       pickMode(modeKey);
     }
 
-    makeButton(this, width / 2 - 392, 476, 376, 72, WORDS.howToPlay.title, 1)
+    makeButton(this, width / 2 - 392, 518, 376, 72, WORDS.howToPlay.title, 1)
       .on('pointerdown', () => openHowToPlay(this));
-    makeFullScreenButton(this, width / 2 + 392, 476, 376, 72, 1, true);
+    makeFullScreenButton(this, width / 2 + 392, 518, 376, 72, 1, true);
     this.addProgressLinks(width / 2);
 
     // STEP 19: the intro, only the first time this screen appears.
@@ -1261,26 +1282,18 @@ class ChooseMapScene extends Phaser.Scene {
     if (!this.registry.get('introSeen') && !progress.hasWins()) this.openIntro();
   }
 
-  // STEP 24: the button for one map, with its stars, or a padlock if it is still locked
-  addMapButton(key, name, x, top, width, height, colour, isNext, start) {
-    const open = progress.isOpen(key);
-    const highlight = isNext && open;
-    const box = this.add.rectangle(x, top + height / 2, width, height, open ? colour : 0x27573c)
-      .setStrokeStyle(highlight ? 6 : 3, highlight ? 0xffd54f : 0xffffff, highlight ? 1 : open ? 0.8 : 0.3)
-      .setInteractive();
-    this.add.text(x, top + height * 0.3, name, { fontFamily: FONT, fontSize: '25px', fontStyle: 'bold', color: '#ffffff' })
-      .setOrigin(0.5).setAlpha(open ? 1 : 0.55);
-    const middle = top + height * 0.7;
-    if (open) drawStarRow(this, x, middle, progress.stars(key));
-    else drawPadlock(this, x, middle);
-
-    // A yellow tag on the top edge shows where to go next
-    if (highlight) {
-      const tag = this.add.text(x, top, progress.hasWins() ? WORDS.startScreen.next : WORDS.startScreen.startHere,
-        { fontFamily: FONT, fontSize: '18px', fontStyle: 'bold', color: '#1b3a2a' }).setOrigin(0.5).setDepth(2);
-      this.add.graphics().setDepth(1).fillStyle(0xffd54f, 1)
-        .fillRoundedRect(x - tag.width / 2 - 12, top - 14, tag.width + 24, 28, 14);
-    }
+  // STEP 24: the button for one map. Under its name go its stars, once it has been won, or else
+  // the number of waves. A locked map looks the same, with a small padlock in the corner.
+  addMapButton(key, { name, waves, left, top, width, colour, highlight = false }, start) {
+    const height = 84, x = left + width / 2, open = progress.isOpen(key);
+    const box = this.add.rectangle(x, top + height / 2, width, height, colour, 0.95)
+      .setStrokeStyle(highlight ? 6 : 3, highlight ? 0xffd54f : 0xffffff, highlight ? 1 : 0.8).setInteractive();
+    const below = progress.isWon(key) || waves;   // is there anything under the name?
+    this.add.text(x, top + (below ? 28 : height / 2), name,
+      { fontFamily: FONT, fontSize: waves ? '22px' : '28px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
+    if (progress.isWon(key)) drawStarRow(this, x, top + 59, progress.stars(key));
+    else if (waves) this.add.text(x, top + 56, waves, { fontFamily: FONT, fontSize: '20px', color: '#ffffff' }).setOrigin(0.5);
+    if (!open) drawCornerLock(this, left + width - 1, top + 1);
 
     box.on('pointerdown', () => {
       if (open) start();
@@ -1291,12 +1304,12 @@ class ChooseMapScene extends Phaser.Scene {
   // STEP 24: "Unlock everything", "Reset progress", and a line that says what is saved
   addProgressLinks(x) {
     const words = WORDS.startScreen;
-    makeLink(this, x, 457, progress.everythingOpen ? words.useLocks : words.unlockEverything).on('pointerdown', () => {
+    makeLink(this, x, 499, progress.everythingOpen ? words.useLocks : words.unlockEverything).on('pointerdown', () => {
       progress.setEverythingOpen(!progress.everythingOpen);
       this.scene.restart();
     });
-    if (progress.hasWins()) makeLink(this, x, 496, words.reset).on('pointerdown', () => this.askReset());
-    this.savedText = this.add.text(x, 546, progress.canSave ? words.saved : words.notSaved,
+    if (progress.hasWins()) makeLink(this, x, 538, words.reset).on('pointerdown', () => this.askReset());
+    this.savedText = this.add.text(x, HARD_MODES_ON ? 464 : 440, progress.canSave ? words.saved : words.notSaved,
       { fontFamily: FONT, fontSize: '18px', color: '#cfe3d6' }).setOrigin(0.5);
   }
 
@@ -2340,14 +2353,11 @@ class MapScene extends Phaser.Scene {
     return openCard(this, 1000, 560, () => {
       this.add.text(0, -236, words.unlockedTitle, { ...CARD_TITLE, fontSize: '42px' }).setOrigin(0.5);
       if (maps) {
-        // The five event maps, side by side. Any that are still locked are darker, with a padlock.
+        // The five event maps, side by side. Any that are still locked have a corner padlock.
         EVENT_ORDER.forEach((key, i) => {
           const map = MAPS[key], x = (i - 2) * 190;
-          const height = this.drawSmallMap(map, x - 84, -186, 168);
-          if (!progress.isOpen(key)) {
-            this.add.rectangle(x - 84, -186, 168, height, 0x0f1512, 0.65).setOrigin(0, 0);
-            drawPadlock(this, x, -186 + height / 2);
-          }
+          this.drawSmallMap(map, x - 84, -186, 168);
+          if (!progress.isOpen(key)) drawCornerLock(this, x + 84, -186);
           this.add.text(x, -72, map.name, { ...CARD_WORDS, fontSize: '20px', fontStyle: 'bold' }).setOrigin(0.5);
         });
       } else {
@@ -2392,7 +2402,7 @@ class MapScene extends Phaser.Scene {
     });
   }
 
-  // A small drawing of a map: one coloured square for each of its letters. Gives back its height.
+  // A small drawing of a map: one coloured square for each of its letters.
   drawSmallMap(map, left, top, width) {
     const colours = { P: 0x8aa2a8, S: 0xa8dcf5, W: 0x4aa8d8, H: 0xffffff, B: 0x1e7a46,
                       R: 0xb97a3d, N: 0xb97a3d, r: 0xe2cf9a, n: 0xe2cf9a };
@@ -2402,7 +2412,6 @@ class MapScene extends Phaser.Scene {
       picture.fillStyle(colours[letter] ?? 0x2ecc71, 1).fillRect(left + col * size, top + row * size, size + 0.5, size + 0.5);
     }));
     picture.lineStyle(3, 0xffffff, 0.8).strokeRect(left, top, width, map.grid.length * size);
-    return map.grid.length * size;
   }
 
   // Make something pop up from nothing, after a wait in milliseconds

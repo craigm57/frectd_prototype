@@ -65,11 +65,11 @@ const WORDS = {
   },
 
   startScreen: {
-    levels: 'Levels',
     events: 'Events',
+    waves: ' waves',                   // comes after a number
     level: 'Level ',                   // comes before the level's number
-    startHere: 'Start here',           // the tag on the first map...
-    next: 'Next',                      // ...and later on the next one to play
+    startHere: 'Start here',           // on the big button, before "Level 1"...
+    next: 'Next',                      // ...and later before the next level to play
     locked: 'Still locked. Win the one before it first.',
     saved: 'Your progress is saved on this phone only.',
     notSaved: 'This browser can\'t save your progress.',
