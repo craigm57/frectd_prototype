@@ -110,10 +110,18 @@ const WORDS = {
 
   level1: {
     name: 'Level 1: School sports day',
+    // The card before the level begins
+    opening: {
+      unlockedTitle: 'Unlocked: First Aid Tent!',
+      unlockedWords: 'A good all-rounder, but needs open grass.',
+      unlockedGround: ['Grass'],
+      unlockedCasualty: 'Fast, but needs only a little treatment.',
+    },
     welcome: 'People are getting hurt at sports day. Treat them before they reach the ED!',
     tapHere: 'Tap here',
     tapAgain: 'Tap again to deploy',
-    deployMore: 'More people are coming. Deploy tents wherever you like.',
+    deployMore: 'Each person treated earns care points.\nWhen you have enough, spend them on a tent, wherever you like.',
+    carePoints: 'care points',   // after "+3", the first time somebody is fully treated
     bigGroup: 'Last wave: a big group!',
     loss: 'Untreated injuries use up ED capacity',   // the first time somebody gets past
     unlockedTitle: 'Unlocked: Cycle Response Unit!',

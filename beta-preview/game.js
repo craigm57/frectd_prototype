@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 24';
+const VERSION = 'v0.3 test 25';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -496,6 +496,8 @@ const TOWER_TYPES = {
 //                picture (the new unit), ground (pictures of the squares it opens up),
 //                casualty (the next casualty type), choices: true (who to treat first),
 //                maps: true (the event maps)
+//   opening:     the same kind of card, shown before the level begins. Its words are in the
+//                "opening" part of the level's words.
 //   tryAgain:    where a new try begins, so that nobody repeats the instructions:
 //                { step, wave, points, towers }. "step" is the name of one of the steps.
 //
@@ -574,6 +576,8 @@ const LEVELS = {
       { gap: 1.5, list: many('minor_cut', 6) },    // one tent just misses somebody
       { gap: 0.8, list: many('minor_cut', 16) },   // one tent alone loses
     ],
+    opening: { picture: 'tent_simple', ground: ['grass'], casualty: 'minor_cut' },
+    newCasualty: 'minor_cut',
     stars: [300, 450],
     unlocks: { picture: 'cycle_responder', ground: ['narrow_earth_corners', 'rough_earth'], casualty: 'sprain_or_faint' },
     tryAgain: { step: 'secondWave', wave: 2, points: 84, towers: [['tent_simple', 6, 2]] },
@@ -1267,6 +1271,7 @@ class MapScene extends Phaser.Scene {
     // STEP 18: explain the mode first. The game waits until the card is closed.
     this.introOpen = false;
     if (this.mode.intro && !this.skipIntro) this.openIntro();
+    if (this.map.opening && !this.skipIntro) this.openOpening();
 
     this.nameTag = null;   // STEP 23: the tag beside the first casualty of a new type
     this.nameTagShown = false;
@@ -1276,6 +1281,7 @@ class MapScene extends Phaser.Scene {
     this.levelTitle = null;
     this.stepNumber = -1;
     this.lossExplained = false;   // STEP 22: has the player been told what using up capacity means?
+    this.pointsExplained = this.checkpoint !== null;   // ...and how care points are earned?
     if (this.checkpoint) {
       for (const [type, col, row] of this.checkpoint.towers) this.buildTower(type, col, row);
       this.carePoints = this.checkpoint.points;
@@ -1373,6 +1379,7 @@ class MapScene extends Phaser.Scene {
     this.messageText.setVisible(false);   // such as "Tap again to deploy"
     this.strip.setVisible(step.say !== undefined);
     this.stripWords.setText(step.say ? this.map.words[step.say] : '');
+    this.stripWords.setFontSize(this.stripWords.text.includes('\n') ? 20 : 23);   // two lines need smaller words
     if (this.levelTitle && this.towers.length > 0) this.levelTitle.setVisible(false);
     this.stepLabel.setText(step.label ? this.map.words[step.label] : '');
     this.stepStarted = this.time.now;
@@ -2074,13 +2081,37 @@ class MapScene extends Phaser.Scene {
   //  STEP 22: levels
   // ---------------------------------------------------------
 
+  // Flash a frame around one of the numbers in the side panel
+  flashNumber(text, colour) {
+    const box = text.getBounds();
+    const flash = this.add.rectangle(box.centerX, box.centerY, box.width + 12, box.height + 6)
+      .setStrokeStyle(4, colour).setDepth(36);
+    this.tweens.add({ targets: flash, alpha: 0, duration: 250, yoyo: true, repeat: 2, onComplete: () => flash.destroy() });
+  }
+
+  // Somebody was fully treated: a green "+" floats up where they were.
+  // (STEP 22: in a level it says how many care points they earned, and the first time
+  // in Level 1 it says so in words, for longer, and flashes the number in the side panel)
+  showReward(patient) {
+    const explain = this.map.words && this.map.words.carePoints && !this.pointsExplained;
+    const plus = this.add.text(patient.x, patient.y - 20, '+' + (this.map.stars ? patient.reward : ''), {
+      fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#1a9e3a',
+    }).setOrigin(0.5).setDepth(11);
+    if (explain) {
+      this.pointsExplained = true;
+      plus.setText('+' + patient.reward + ' ' + this.map.words.carePoints).setColor('#ffffff').setStroke('#14682a', 8);
+      this.flashNumber(this.careText, 0xffd54f);
+    }
+    this.tweens.add({
+      targets: plus, y: plus.y - 40, alpha: 0, delay: explain ? 1500 : 0, duration: 700,
+      onComplete: () => plus.destroy(),
+    });
+  }
+
   // Somebody reached the ED and still needed treatment: flash the number in the side panel
   // and show how much was lost. The first time, explain it too.
   showLoss(lost) {
-    const box = this.edText.getBounds();
-    const flash = this.add.rectangle(box.centerX, box.centerY, box.width + 12, box.height + 6)
-      .setStrokeStyle(4, 0xff5252).setDepth(36);
-    this.tweens.add({ targets: flash, alpha: 0, duration: 250, yoyo: true, repeat: 2, onComplete: () => flash.destroy() });
+    this.flashNumber(this.edText, 0xff5252);
     const door = tileCentre([this.map.hospital.col, this.map.hospital.row]);
     const minus = this.add.text(door.x, door.y - 40, '-' + lost, {
       fontFamily: FONT, fontSize: '40px', fontStyle: 'bold', color: '#ffffff', stroke: '#b71c1c', strokeThickness: 8,
@@ -2118,9 +2149,27 @@ class MapScene extends Phaser.Scene {
 
   // The "Unlocked!" card (see "unlocks" in LEVELS for what it can show)
   openUnlocked() {
-    const words = this.map.words;
-    const { picture, ground = [], casualty, choices, maps } = this.map.unlocks;
-    openCard(this, 1000, 560, () => {
+    const levels = Object.keys(LEVELS);
+    const nextKey = levels[levels.indexOf(this.mapKey) + 1];
+    this.openUnlockCard(this.map.words, this.map.unlocks, nextKey ? WORDS.levels.tryItOut : WORDS.levels.chooseMap, () => {
+      if (nextKey) this.scene.start('MapScene', { mapKey: nextKey });
+      else this.scene.start('ChooseMapScene');
+    });
+  }
+
+  // The card before the first level: the first unit and the first casualty type.
+  // The game waits until it is closed, as it does for a mode's intro.
+  openOpening() {
+    this.introOpen = true;
+    this.introCard = this.openUnlockCard(this.map.words.opening, this.map.opening, WORDS.levels.tryItOut,
+      () => this.closeIntro());
+  }
+
+  // Draw an "Unlocked!" card. "unlocks" says what is on it (see LEVELS), and
+  // "whenTapped" is what its button does.
+  openUnlockCard(words, unlocks, buttonWords, whenTapped) {
+    const { picture, ground = [], casualty, choices, maps } = unlocks;
+    return openCard(this, 1000, 560, () => {
       this.add.text(0, -236, words.unlockedTitle, { ...CARD_TITLE, fontSize: '42px' }).setOrigin(0.5);
       if (maps) {
         // The five event maps, side by side
@@ -2167,13 +2216,7 @@ class MapScene extends Phaser.Scene {
           ...CARD_WORDS, fontSize: '24px', lineSpacing: 6, wordWrap: { width: 770 },
         }).setOrigin(0, 0.5);
       }
-      const levels = Object.keys(LEVELS);
-      const nextKey = levels[levels.indexOf(this.mapKey) + 1];
-      makeButton(this, 0, 216, 320, 76, nextKey ? WORDS.levels.tryItOut : WORDS.levels.chooseMap, 1).setFillStyle(0x2e7d4f)
-        .on('pointerdown', () => {
-          if (nextKey) this.scene.start('MapScene', { mapKey: nextKey });
-          else this.scene.start('ChooseMapScene');
-        });
+      makeButton(this, 0, 216, 320, 76, buttonWords, 1).setFillStyle(0x2e7d4f).on('pointerdown', whenTapped);
     });
   }
 
@@ -2656,15 +2699,7 @@ class MapScene extends Phaser.Scene {
     if (patient.healthNeeded <= 0) {
       patient.healed = true;
       this.carePoints += patient.reward;   // earn care points
-      // A green "+" floats up where they were
-      // (STEP 22: in a level it says how many care points they earned)
-      const plus = this.add.text(patient.x, patient.y - 20, '+' + (this.map.stars ? patient.reward : ''), {
-        fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#1a9e3a',
-      }).setOrigin(0.5).setDepth(11);
-      this.tweens.add({
-        targets: plus, y: plus.y - 40, alpha: 0, duration: 700,
-        onComplete: () => plus.destroy(),
-      });
+      this.showReward(patient);
     }
   }
 
