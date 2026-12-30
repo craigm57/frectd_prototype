@@ -7,7 +7,7 @@
 //   node simulate.js --maps park,festival --modes normal --players skilled
 //   node simulate.js --fps 20         a slow phone: 20 screen updates a second (default 60)
 //   node simulate.js --uneven 10      each update up to 10% early or late, as on a real phone
-//   node simulate.js --double yes     with the speed button on. The players still think at
+//   node simulate.js --double yes     with the speed button on in every wave. The players still think at
 //                                     their usual pace, so they have less time to react.
 //   node simulate.js --endless yes    the ED never fills up, so every game reaches the end.
 //                                     Compare averageEdUsed: it shows small differences
@@ -167,7 +167,7 @@ function installSimulator() {
       // Start the game afresh
       scene.sys.displayList.removeAll(true);
       scene.input.removeAllListeners();
-      scene.init({ mapKey, modeKey, skipIntro: true, doubleSpeed: double });
+      scene.init({ mapKey, modeKey, skipIntro: true });
       scene.create();
       const startEd = endless ? 1000000 : scene.edCapacity;
       scene.edCapacity = startEd;
@@ -216,6 +216,8 @@ function installSimulator() {
           act();
           thinkIn = style.think;
         }
+        // The game goes back to normal speed after each wave, so press the button again
+        if (double && scene.waveStarted && !scene.doubleSpeed) scene.setDoubleSpeed(true);
         scene.update(0, step * 1000);
         seconds += step;
       }

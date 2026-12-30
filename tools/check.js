@@ -122,7 +122,7 @@ function installCheck() {
     scene.time.removeAllEvents();
     scene.sys.displayList.removeAll(true);
     scene.input.removeAllListeners();
-    scene.init({ mapKey: key, modeKey: 'normal', skipIntro: true, fromCheckpoint, doubleSpeed });
+    scene.init({ mapKey: key, modeKey: 'normal', skipIntro: true, fromCheckpoint });
     scene.create();
     let result = null;
     scene.endGame = won => { scene.gameOver = true; result = won; };   // no stars card needed
@@ -160,7 +160,11 @@ function installCheck() {
       const canBuyMore = plan.length > 0 && scene.carePoints >= TOWER_TYPES[plan[0][0]].cost;
       if (step.startButton && scene.waitingToStart && scene.towers.length && (!canBuyMore || refused.size)) scene.startWaveNow();
 
+      // The game goes back to normal speed after each wave, so press the button again in the next one
+      if (doubleSpeed && scene.waveStarted && !scene.doubleSpeed) scene.setDoubleSpeed(true);
+      const wave = scene.waveNumber;
       scene.update(0, 1000 / 60);
+      if (scene.waveNumber > wave && scene.doubleSpeed) return { problems: ['still at double speed after wave ' + wave] };
       seconds += 1 / 60;
     }
     delete scene.endGame;

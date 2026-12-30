@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 23';
+const VERSION = 'v0.3 test 24';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -1194,7 +1194,6 @@ class MapScene extends Phaser.Scene {
     this.modeKey = data.modeKey || 'normal';   // STEP 18
     this.mode = MODES[this.modeKey];
     this.skipIntro = data.skipIntro === true;  // "Play again" doesn't repeat the intro
-    this.doubleSpeed = data.doubleSpeed === true;   // STEP 24: "Play again" keeps the speed, a new map starts at normal
     this.grid = this.map.grid;
     // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
     // so every game starts with the map's original waves.
@@ -1331,8 +1330,7 @@ class MapScene extends Phaser.Scene {
   // Start this map again, in the same mode, without repeating the mode's intro.
   // STEP 22: a level can start from its "tryAgain" point, to skip the instructions.
   playAgain(fromCheckpoint = false) {
-    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true, fromCheckpoint,
-      doubleSpeed: this.doubleSpeed });
+    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true, fromCheckpoint });
   }
 
   // ---------------------------------------------------------
@@ -1590,20 +1588,18 @@ class MapScene extends Phaser.Scene {
 
   // STEP 24: the speed button, with two arrows on it. A tap switches between normal
   // and double speed. It is lit up in yellow while the game runs at double speed.
+  // startNextWave() switches it off, so the break between waves is always at normal speed.
   createSpeedButton(x, y, width, height) {
     const box = this.add.rectangle(x, y, width, height).setDepth(20).setInteractive();
     const arrows = this.add.graphics({ x, y }).setDepth(21);
-    const refresh = () => {
-      const on = this.doubleSpeed;
+    this.setDoubleSpeed = on => {
+      this.doubleSpeed = on;
       box.setFillStyle(on ? 0xffd54f : 0x1b3a2a, on ? 1 : 0.95).setStrokeStyle(2, 0xffffff, 0.8);
       arrows.clear().fillStyle(on ? 0x1e2a24 : 0xffffff, 1);
       for (const start of [-14, 1]) arrows.fillTriangle(start, -11, start, 11, start + 13, 0);
     };
-    refresh();
-    box.on('pointerdown', () => {
-      this.doubleSpeed = !this.doubleSpeed;
-      refresh();
-    });
+    this.setDoubleSpeed(false);
+    box.on('pointerdown', () => this.setDoubleSpeed(!this.doubleSpeed));
   }
 
   // One button per tower, stacked in the panel, cheapest first
@@ -1927,6 +1923,7 @@ class MapScene extends Phaser.Scene {
 
   // Get the next wave ready. It starts after a short countdown.
   startNextWave() {
+    this.setDoubleSpeed(false);   // STEP 24
     this.waveNumber++;
     const wave = this.waves[this.waveNumber - 1];
     this.spawnQueue = [...wave.list];   // a copy of who is still to come
