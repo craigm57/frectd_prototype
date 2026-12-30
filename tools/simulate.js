@@ -7,6 +7,8 @@
 //   node simulate.js --maps park,festival --modes normal --players skilled
 //   node simulate.js --fps 20         a slow phone: 20 screen updates a second (default 60)
 //   node simulate.js --uneven 10      each update up to 10% early or late, as on a real phone
+//   node simulate.js --double yes     with the speed button on. The players still think at
+//                                     their usual pace, so they have less time to react.
 //   node simulate.js --endless yes    the ED never fills up, so every game reaches the end.
 //                                     Compare averageEdUsed: it shows small differences
 //                                     in difficulty better than counting wins.
@@ -22,7 +24,8 @@ const args = {};
 for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i].slice(2)] = process.argv[i + 1];
 const folder = path.resolve(__dirname, args.folder || '../beta-preview');
 const games = Number(args.games || 40);
-const timing = { fps: Number(args.fps || 60), uneven: Number(args.uneven || 0) / 100, endless: args.endless === 'yes' };
+const timing = { fps: Number(args.fps || 60), uneven: Number(args.uneven || 0) / 100, endless: args.endless === 'yes',
+  double: args.double === 'yes' };
 const wanted = (name, all) => (args[name] ? args[name].split(',') : all);
 
 // ---------------------------------------------------------------
@@ -159,12 +162,12 @@ function installSimulator() {
     modes: Object.keys(MODES),
     players: Object.keys(PLAYERS),
 
-    play(mapKey, modeKey, playerName, seed, { fps, uneven, endless }) {
+    play(mapKey, modeKey, playerName, seed, { fps, uneven, endless, double }) {
       const scene = window.game.scene.getScene('MapScene');
       // Start the game afresh
       scene.sys.displayList.removeAll(true);
       scene.input.removeAllListeners();
-      scene.init({ mapKey, modeKey, skipIntro: true });
+      scene.init({ mapKey, modeKey, skipIntro: true, doubleSpeed: double });
       scene.create();
       const startEd = endless ? 1000000 : scene.edCapacity;
       scene.edCapacity = startEd;
@@ -271,7 +274,7 @@ async function openSimulator(browser) {
     }
   }));
   await browser.close();
-  console.log(`\nVersion tested: ${lists.version}, ${timing.fps} updates a second`);
+  console.log(`\nVersion tested: ${lists.version}, ${timing.fps} updates a second${timing.double ? ', double speed' : ''}`);
   console.table(results.map(({ units, ...row }) => row));
   if (args.out) fs.writeFileSync(args.out, JSON.stringify({ version: lists.version, results }, null, 1));
 })();

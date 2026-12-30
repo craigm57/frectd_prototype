@@ -43,7 +43,7 @@ const SELLING_AND_UPGRADES_ON = window.TEST_COPY === true;
 const HARD_MODES_ON = false;
 
 // STEP 19: shown on the start screen and the pause card, so feedback can be matched to a version
-const VERSION = 'v0.3 test 22';
+const VERSION = 'v0.3 test 23';
 
 const TILE = 64;           // size of one tile, in pixels
 const PANEL_WIDTH = 208;   // the side panel to the right of a 9-row map (it grows on taller maps)
@@ -1194,6 +1194,7 @@ class MapScene extends Phaser.Scene {
     this.modeKey = data.modeKey || 'normal';   // STEP 18
     this.mode = MODES[this.modeKey];
     this.skipIntro = data.skipIntro === true;  // "Play again" doesn't repeat the intro
+    this.doubleSpeed = data.doubleSpeed === true;   // STEP 24: "Play again" keeps the speed, a new map starts at normal
     this.grid = this.map.grid;
     // STEP 10: this game's own copy of the waves. "Play again" runs init() again,
     // so every game starts with the map's original waves.
@@ -1330,7 +1331,8 @@ class MapScene extends Phaser.Scene {
   // Start this map again, in the same mode, without repeating the mode's intro.
   // STEP 22: a level can start from its "tryAgain" point, to skip the instructions.
   playAgain(fromCheckpoint = false) {
-    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true, fromCheckpoint });
+    this.scene.restart({ mapKey: this.mapKey, modeKey: this.modeKey, skipIntro: true, fromCheckpoint,
+      doubleSpeed: this.doubleSpeed });
   }
 
   // ---------------------------------------------------------
@@ -1560,11 +1562,14 @@ class MapScene extends Phaser.Scene {
     this.add.rectangle(left, 0, PANEL_WIDTH, MENU_HEIGHT, 0x1e2a24).setOrigin(0, 0)
       .setDepth(19).setInteractive();
 
-    // STEP 19: Pause, with the full-screen button beside it. Phones that can't do
-    // full screen (such as iPhones) get a wider Pause button instead.
-    const pauseWidth = this.scale.fullscreen.available ? 138 : PANEL_WIDTH - 12;
+    // STEP 19: Pause, then the speed button (STEP 24), then the full-screen button. Phones
+    // that can't do full screen (such as iPhones) get wider buttons instead.
+    const canFillScreen = this.scale.fullscreen.available;
+    const pauseWidth = canFillScreen ? 80 : 110;
+    const speedWidth = canFillScreen ? 52 : 80;
     makeButton(this, left + 6 + pauseWidth / 2, 28, pauseWidth, 44, 'Pause', 20, 20)
       .on('pointerdown', () => this.openPause());
+    this.createSpeedButton(left + 6 + pauseWidth + 6 + speedWidth / 2, 28, speedWidth, 44);
     makeFullScreenButton(this, left + PANEL_WIDTH - 32, 28, 52, 44, 20, false);
 
     const numbers = { ...PANEL_TEXT, fontSize: '17px' };
@@ -1581,6 +1586,24 @@ class MapScene extends Phaser.Scene {
     // STEP 9: gather up everything we just made into one container
     const panelParts = this.children.list.slice(alreadyThere);
     this.add.container(this.mapWidth, 0, panelParts).setScale(this.panelScale).setDepth(19);
+  }
+
+  // STEP 24: the speed button, with two arrows on it. A tap switches between normal
+  // and double speed. It is lit up in yellow while the game runs at double speed.
+  createSpeedButton(x, y, width, height) {
+    const box = this.add.rectangle(x, y, width, height).setDepth(20).setInteractive();
+    const arrows = this.add.graphics({ x, y }).setDepth(21);
+    const refresh = () => {
+      const on = this.doubleSpeed;
+      box.setFillStyle(on ? 0xffd54f : 0x1b3a2a, on ? 1 : 0.95).setStrokeStyle(2, 0xffffff, 0.8);
+      arrows.clear().fillStyle(on ? 0x1e2a24 : 0xffffff, 1);
+      for (const start of [-14, 1]) arrows.fillTriangle(start, -11, start, 11, start + 13, 0);
+    };
+    refresh();
+    box.on('pointerdown', () => {
+      this.doubleSpeed = !this.doubleSpeed;
+      refresh();
+    });
   }
 
   // One button per tower, stacked in the panel, cheapest first
@@ -2681,6 +2704,14 @@ class MapScene extends Phaser.Scene {
   //  "delta" is how many milliseconds have passed since the last time.
   // ---------------------------------------------------------
   update(time, delta) {
+    // STEP 24: at double speed we play the same moment's worth twice. Doubling "delta"
+    // instead would make everyone move in bigger jumps, and could change who gets treated.
+    this.playOn(delta / 1000);
+    if (this.doubleSpeed) this.playOn(delta / 1000);
+  }
+
+  // Move the whole game on by this many seconds
+  playOn(seconds) {
     if (this.gameOver) return;   // everything stops when the game ends
     if (this.introOpen) return;  // STEP 18: nothing starts until the intro is closed
     if (this.pauseCard) return;  // STEP 19
@@ -2690,7 +2721,6 @@ class MapScene extends Phaser.Scene {
       this.updateSteps();
       if (!this.step.run) return;
     }
-    const seconds = delta / 1000;
 
     // 1. Everyone walks
     for (const casualty of this.casualties) {

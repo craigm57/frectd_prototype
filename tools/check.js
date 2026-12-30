@@ -116,13 +116,13 @@ function installCheck() {
   }
 
   // Play a level by following its steps, as a player would. Gives back how it went.
-  function playLevel(key, fromCheckpoint, wholePlan) {
+  function playLevel(key, fromCheckpoint, wholePlan, doubleSpeed = false) {
     const scene = window.game.scene.getScene('MapScene');
     scene.tweens.killAll();
     scene.time.removeAllEvents();
     scene.sys.displayList.removeAll(true);
     scene.input.removeAllListeners();
-    scene.init({ mapKey: key, modeKey: 'normal', skipIntro: true, fromCheckpoint });
+    scene.init({ mapKey: key, modeKey: 'normal', skipIntro: true, fromCheckpoint, doubleSpeed });
     scene.create();
     let result = null;
     scene.endGame = won => { scene.gameOver = true; result = won; };   // no stars card needed
@@ -210,6 +210,7 @@ function installCheck() {
     }
     await run(`${key}: won from the start`, 'playLevel', key, false, PLANS[key]);
     await run(`${key}: won from "try again"`, 'playLevel', key, true, PLANS[key]);
+    await run(`${key}: won at double speed`, 'playLevel', key, false, PLANS[key], true);
   }
   await browser.close();
   console.log(failures ? `\nFAIL: ${failures} of the checks found a problem` : '\nPASS: everything is fine');
